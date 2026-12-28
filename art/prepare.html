@@ -1,0 +1,46 @@
+<!doctype html><meta charset="utf-8">
+<title>Build Discord page layers</title>
+<script>
+const metals = ["","bronze","silver","gold"];
+const canvas = (w,h) => Object.assign(document.createElement("canvas"),{width:w,height:h});
+async function loadImage(path) {
+  const img = new Image();
+  img.src = path;
+  await img.decode();
+  return img;
+}
+const badge = (number,tier) => loadImage('../web/badges/'+String(number).padStart(3,'0')+'-'+(tier||"bronze")+'.png');
+async function paper(src,w,h) {
+  const c=canvas(w,h), g=c.getContext('2d');
+  g.imageSmoothingQuality='high';
+  g.drawImage(await loadImage(src),0,0,w,h);
+  return c;
+}
+async function layers(month) {
+  const annual = month===0;
+  const base = annual ? await paper('../web/overview.png',1296,864) : await paper('parchment.png',1200,800);
+  const size = annual ? 120 : 160, cols = annual ? 12 : 10;
+  const tiles = canvas(size*cols,size*4), ctx=tiles.getContext("2d");
+  ctx.imageSmoothingQuality='high';
+  for(let row=0;row<4;row++){
+    for(let i=0;i<cols;i++){
+      const x=annual ? [197,505,804,1103][i%4]-99 : 138+194*(i%5);
+      const y=annual ? [316,516,716][Math.floor(i/4)]-60 : 155+266*Math.floor(i/5);
+      ctx.save();
+      ctx.translate(size*i,size*row);
+      ctx.drawImage(base,x,y,size,size,0,0,size,size);
+      if(annual && !row){
+        ctx.strokeStyle='#957b50';ctx.lineWidth=2;
+        ctx.beginPath();ctx.arc(60,60,42,0,7);ctx.stroke();
+        ctx.fillStyle='#8c744f';
+        ctx.fill(new Path2D('M25 76L43 49L48 55L60 35L75 56L80 49L96 76L79 56L75 62L85 76L60 44L64 60L58 56L44 76L47 62L43 57Z'));
+      }else{
+        if(!row){ctx.globalAlpha=.30;ctx.filter='grayscale(1) sepia(1)';ctx.globalCompositeOperation="multiply";}
+        ctx.drawImage(await badge(annual?i*10+1:(month-1)*10+i+1,metals[row]),0,0,size,size);
+      }
+      ctx.restore();
+    }
+  }
+  return [tiles,base].map(c=>c.toDataURL("image/jpeg",.94).split(",")[1]);
+}
+</script>

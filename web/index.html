@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Hunter’s Journal • A Hunter’s Haven</title>
+<link rel="icon" href="avatar.png">
+<link rel="stylesheet" href="journal.css">
+<script defer src="journal.js"></script>
+</head>
+<body>
+<header><div class="wrap bar">
+  <a class="brand" href="#"><img src="avatar.png" alt=""> A Hunter’s Haven</a>
+  <nav><a href="#journal">Journal</a><a href="#community">Community</a></nav>
+  <select id="year" aria-label="Journal year"></select>
+</div></header>
+<main class="wrap">
+<p id="status" role="status">Loading the journal…</p>
+<section id="journal" hidden>
+ <div class="row">
+  <div><div class="kicker">FIELD RECORD</div><h2 id="name">Monthly hunts</h2></div>
+  <div class="actions">
+   <button id="share" hidden>Copy link</button>
+   <div class="search">
+    <input id="query" type="search" placeholder="Find a hunter…" aria-label="Find a hunter" autocomplete="off">
+    <div id="results" hidden></div>
+   </div>
+  </div>
+ </div>
+ <div id="totals" class="stats"></div>
+ <div id="overview"><span id="date"></span><div id="panels"></div></div>
+ <div id="months" aria-label="Select a month"></div>
+ <div id="chapter">
+  <div class="chapter-title"><b id="folio"></b><h2 id="month"></h2><b id="chapter-year"></b></div>
+  <div id="award"></div>
+  <div id="hunts"></div>
+ </div>
+ <p class="hint">Use /validate in Discord to submit proof. Monthly medals unlock at 3, 7 and 10 approved hunts.</p>
+</section>
+<section id="community" hidden>
+ <div class="kicker">THE HAVEN</div><h2>Community</h2>
+ <div id="stats" class="stats"></div>
+ <h3>Most completed</h3><ol id="top"></ol>
+</section>
+</main>
+<footer class="wrap">A Hunter’s Haven &nbsp; / &nbsp; The Hunter’s Journal &nbsp; • &nbsp; <a href="LUCIDE-LICENSE.txt">Icon credits</a></footer>
+</body></html>

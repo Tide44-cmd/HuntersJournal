@@ -1,0 +1,17 @@
+[Unit]
+Description=A Hunter's Haven journal
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+WorkingDirectory=@PROJECT@
+ExecStart=@PROJECT@/.venv/bin/python -u bot.py
+Restart=on-failure
+RestartSec=20
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

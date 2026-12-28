@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Hunter’s Journal • Artwork</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto 8rem;max-width:1120px;padding:0 4%;background:#080d0d;color:#edc58b;font:17px/1.6 system-ui,sans-serif}
+header{display:flex;align-items:center;gap:1rem;padding:2rem 0}
+header img{width:clamp(55px,12vw,105px);border-radius:50%}
+h1,h2{margin:0;font:normal clamp(23px,4.5vw,44px) Georgia}
+h2{margin:1.5em 0 .5em}
+a{color:inherit}
+main{display:grid;grid-template-columns:repeat(3,1fr);text-align:center;gap:0 2%}
+main img{width:100%;display:block}
+main div{border-bottom:1px solid #65472d;padding:12px 0;color:#e0c8a8;font-size:clamp(11px,2vw,17px)}
+nav{position:sticky;top:0;display:flex;justify-content:space-between;flex-wrap:wrap;background:#080d0df5;padding:1rem 0;border-block:1px solid #765335;gap:8px}
+select{background:#17211f;color:inherit;font:inherit;padding:5px 10px;border-radius:5px}
+</style></head><body>
+<header><img src="../web/avatar.png" alt=""><div><h1>The Hunter’s Journal</h1>120 hunts &nbsp; • &nbsp; 360 badges</div></header>
+<nav><select id="month" aria-label="Month"></select><select id="tier" aria-label="Finish"><option>All finishes</option><option>Bronze</option><option>Silver</option><option>Gold</option></select><a href="index.html">Journal preview</a></nav>
+<main></main>
+<script>
+const names='January February March April May June July August September October November December'.split(' ');
+const month=document.querySelector('#month'), tier=document.querySelector('#tier'), grid=document.querySelector('main');
+names.forEach(n=>month.add(new Option(n,n)));
+function fill(){
+ grid.replaceChildren();
+ for(let i=1;i<=10;i++){
+   const num=String(month.selectedIndex*10+i).padStart(3,'0');
+   for(const metal of tier.selectedIndex?[tier.value]:['Bronze','Silver','Gold']){
+     const tile=document.createElement('div'), img=new Image();
+     img.src='../web/badges/'+num+'-'+metal.toLowerCase()+'.png';
+     img.loading='lazy';
+     img.alt=metal+' • '+num;
+     const link=document.createElement('a');
+     link.href=img.src;
+     link.append(img);
+     tile.append(link,num+' • '+metal);
+     grid.append(tile);
+   }
+ }
+ window.scrollTo(0,0);
+}
+month.onchange=tier.onchange=fill;
+fill();
+</script></body></html>

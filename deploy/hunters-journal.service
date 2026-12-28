@@ -1,0 +1,14 @@
+[Unit]
+Description=A Hunter's Haven journal
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/HuntersJournal
+ExecStart=%h/HuntersJournal/.venv/bin/python -u bot.py
+Restart=on-failure
+RestartSec=20
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

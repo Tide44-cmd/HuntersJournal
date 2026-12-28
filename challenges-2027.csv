@@ -1,0 +1,121 @@
+month,slot,name,description,icon
+1,1,"First Light","Unlock your first achievement of the year.",🌅
+1,2,"Bullseye","Earn exactly 100G in one game during the month.",🌅
+1,3,"True North","Unlock a map or exploration achievement.",🌅
+1,4,"Launch Window","Start a game you have never played and earn 50G in it.",🌅
+1,5,"In Orbit","Unlock an achievement in a space or sci-fi game.",🌅
+1,6,"Player Two","Play a co-op session with a Haven member. Show both gamertags.",🌅
+1,7,"Summit Push","Earn 500G across any games.",🌅
+1,8,"Cold Snap","Capture your character in a snowy area and name the game.",🌅
+1,9,"Crowning Glory","Complete a base game achievement list.",🌅
+1,10,"Fresh Tracks","Earn achievements on three different days.",🌅
+2,1,"Heart to Heart","Earn a friendship or relationship achievement.",💚
+2,2,"Helping Hand","Help a Haven member unlock an achievement. Ask them to confirm.",💚
+2,3,"Linked Up","Unlock achievements in two games from the same series.",💚
+2,4,"Double Act","Complete a level or match with a friend.",💚
+2,5,"Second Wind","Return to a game after 90 days away and unlock an achievement.",💚
+2,6,"Star Player","Earn a three-star rating or equivalent on a level.",💚
+2,7,"Campfire Chat","Post a short spoiler-free game recommendation in the Haven.",💚
+2,8,"Gift of Time","Join a community gaming session for 30 minutes.",💚
+2,9,"Hidden Gem","Unlock an achievement in a game made by an independent studio.",💚
+2,10,"Friendly Rivalry","Play a versus match with another hunter. Either result counts.",💚
+3,1,"New Growth","Earn a first achievement in a game released this year.",🌱
+3,2,"Turning Leaves","Unlock an achievement whose name starts with L.",🌱
+3,3,"Full Bloom","Raise one game from below 50% to at least 50% of its achievements.",🌱
+3,4,"Into the Pines","Unlock an achievement in a survival game.",🌱
+3,5,"Lucky Seven","Unlock seven achievements in a single day.",🌱
+3,6,"Quick as a Hare","Earn an achievement for speed or a time trial.",🌱
+3,7,"Base Camp","Build a shelter or base and share a screenshot.",🌱
+3,8,"Off the Map","Reveal a new area and show the updated map.",🌱
+3,9,"Eagle Eye","Find a hidden collectible and share its location with the Haven.",🌱
+3,10,"Tailwind","Unlock achievements on five consecutive days.",🌱
+4,1,"Rain Check","Unlock an achievement in a game from your backlog started last year.",🌧
+4,2,"Under Cover","Earn a stealth achievement or finish a mission undetected.",🌧
+4,3,"Lightning Strike","Unlock two achievements within five minutes of each other.",🌧
+4,4,"Every Drop","Collect ten items of one type. Show the in-game counter.",🌧
+4,5,"Spectrum","Earn achievements in four games with different cover colours.",🌧
+4,6,"Catch of the Day","Catch a fish in any game.",🌧
+4,7,"All Aboard","Complete a journey by ship or boat.",🌧
+4,8,"Anchor Point","Earn 250G in one game.",🌧
+4,9,"Making Waves","Survive ten waves in a wave-based mode.",🌧
+4,10,"Smooth Sailing","Finish a mission or level without taking damage.",🌧
+5,1,"Sunny Side","Unlock an achievement before 10 am in your timezone.",🌳
+5,2,"May Flowers","Find and photograph three different in-game flowers.",🌳
+5,3,"Cherry on Top","Earn an achievement worth 50G or more.",🌳
+5,4,"An Apple a Day","Unlock achievements on ten different days.",🌳
+5,5,"Harvest Time","Earn a farming or crafting achievement.",🌳
+5,6,"Little Things","Earn five achievements worth 10G or less each.",🌳
+5,7,"Taking Flight","Fly a vehicle or mount and show the view.",🌳
+5,8,"Forest Walk","Complete a quest or level in a forest.",🌳
+5,9,"Dig Deep","Find buried treasure or mine a rare resource.",🌳
+5,10,"Bunch of Hunters","Play in a group of three or more Haven members.",🌳
+6,1,"Hot Streak","Unlock at least one achievement a day for seven straight days.",🔥
+6,2,"Two Wheels","Win a race or complete a time trial on two wheels.",🔥
+6,3,"Road Trip","Travel to three named locations in one game.",🔥
+6,4,"Fortress","Capture or defend an objective in a multiplayer match.",🔥
+6,5,"Flag Bearer","Host a community session and share the event link and attendance.",🔥
+6,6,"Swordplay","Earn a melee combat achievement.",🔥
+6,7,"Iron Wall","Block or parry an attack and share a clip or screenshot.",🔥
+6,8,"Guardian","Revive another player in a co-op game.",🔥
+6,9,"Sharpshooter","Unlock an achievement for accuracy or ranged combat.",🔥
+6,10,"Chop List","Clear five outstanding achievements in a game started before June.",🔥
+7,1,"Summer Break","Play a cosy game for 30 minutes. Show your play time.",☀️
+7,2,"Boarding Pass","Unlock an achievement in a flight or travel game.",☀️
+7,3,"Fairground","Win an in-game minigame.",☀️
+7,4,"Postcard","Share an original in-game landscape screenshot in the Haven.",☀️
+7,5,"On the Shore","Find a beach in a game and capture the scene.",☀️
+7,6,"Looking Back","Earn an achievement in a game originally released before 2015.",☀️
+7,7,"Fresh Squeeze","Earn 100G from a new-to-you genre. Name the genre.",☀️
+7,8,"Island Time","Complete a quest or level on an island.",☀️
+7,9,"Team Spirit","Earn a sports game achievement.",☀️
+7,10,"Long Days","Log ten hours in one game this month. Show the time difference.",☀️
+8,1,"Packed and Ready","Fill an inventory or equip every equipment slot.",🎒
+8,2,"World Tour","Earn achievements in five games set in different locations.",🎒
+8,3,"Locksmith","Find a key or solve a lock puzzle.",🎒
+8,4,"Fast Lane","Earn an achievement in a racing game.",🎒
+8,5,"Outdoors","Complete a camping or outdoor activity in a game.",🎒
+8,6,"Full Tank","Earn 750G across the month.",🎒
+8,7,"Crossroads","Make a story choice and tell the Haven why without spoilers.",🎒
+8,8,"Stargazer","Find a constellation or capture an in-game night sky.",🎒
+8,9,"Light the Way","Share a tip for a difficult achievement with the Haven.",🎒
+8,10,"Wild Weekend","Earn 15 achievements in one weekend.",🎒
+9,1,"New Chapter","Finish a story chapter and show the checkpoint.",📚
+9,2,"Field Notes","Write a short guide for an achievement you unlocked this month.",📚
+9,3,"Featherweight","Unlock an achievement worth exactly 5G.",📚
+9,4,"Ancient History","Earn an achievement in a game set before 1900.",📚
+9,5,"Library Card","Earn an achievement in three games you already owned before September.",📚
+9,6,"Master Class","Complete a tutorial in a new game.",📚
+9,7,"Study Group","Join a boosting session and show the group result.",📚
+9,8,"Brain Teaser","Unlock an achievement in a strategy game.",📚
+9,9,"Piece by Piece","Complete a puzzle game level.",📚
+9,10,"Against the Clock","Beat a timed challenge with time to spare.",📚
+10,1,"Ghost Trail","Capture a ghost or supernatural creature in a game.",🎃
+10,2,"Back from the Dead","Earn an achievement in a game untouched for a year.",🎃
+10,3,"Nine Lives","Earn nine achievements in a single title.",🎃
+10,4,"Midnight Run","Unlock an achievement after 8 pm local time.",🎃
+10,5,"Pied Piper","Recruit a companion or tame a creature.",🎃
+10,6,"Trick or Treat","Unlock an achievement with a secret description.",🎃
+10,7,"Sweet Sixteen","Unlock 16 achievements across October.",🎃
+10,8,"Tangled Web","Complete a side quest with at least three objectives.",🎃
+10,9,"Skeleton Crew","Finish a co-op mission with the minimum team size.",🎃
+10,10,"I See You","Unlock a rare Xbox achievement with less than 5% completion.",🎃
+11,1,"Coffee Break","Play an indie game and share a one-sentence review.",🍂
+11,2,"Soup Season","Cook or craft a consumable in any game.",🍂
+11,3,"Feast","Unlock achievements in three different genres in one day.",🍂
+11,4,"Birthday Party","Play a game originally released in your birthday month.",🍂
+11,5,"Baker’s Dozen","Earn exactly 13 new achievements in one day.",🍂
+11,6,"Slice of Life","Unlock an achievement in a simulator.",🍂
+11,7,"Head Chef","Lead a Haven team through a mission or match.",🍂
+11,8,"Stacked","Earn achievements in two different editions of a game.",🍂
+11,9,"Cheers","Thank a hunter publicly for helping with a specific unlock.",🍂
+11,10,"Movie Night","Finish the main story of any game.",🍂
+12,1,"Ring It In","Unlock an achievement with a one-word name.",❄️
+12,2,"Snow Day","Earn a winter or holiday themed achievement.",❄️
+12,3,"Final Ascent","Earn 1000G across December.",❄️
+12,4,"Party Time","Join a Haven gaming session with at least four players.",❄️
+12,5,"Twelve Days","Earn achievements on twelve different days.",❄️
+12,6,"Last Minute","Unlock an achievement in the last week of December.",❄️
+12,7,"Bright Spark","Help a new hunter get their first unlock in a game.",❄️
+12,8,"Podium Finish","Place in the top three of a race or competitive match.",❄️
+12,9,"Yearbook","Share your favourite achievement of the year and why it mattered.",❄️
+12,10,"Grand Finale","Finish all remaining base game achievements in a title started before December.",❄️
