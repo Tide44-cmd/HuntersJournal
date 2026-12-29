@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 from threading import Lock
 
 from database import Journal, ROOT, UTC, zone
+from prologue import EXAMPLE, import_records
 
 
 class PracticeJournal(Journal):
@@ -20,6 +21,7 @@ class PracticeJournal(Journal):
         try:
             self.init()
             self.sign_off(2027, ROOT / "challenges-2027.csv")
+            import_records(self, {owner: dict(enumerate(EXAMPLE, 1))}, apply=True)
         except Exception:
             self.close()
             raise

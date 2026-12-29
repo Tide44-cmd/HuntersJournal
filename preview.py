@@ -4,7 +4,8 @@ from pathlib import Path
 import json
 import tempfile
 
-from cards import card, draw_page, page_state
+from cards import card, draw_page, page_state, prologue_card
+from prologue import EXAMPLE, import_records
 from database import Journal, ROOT, UTC
 from publish import snapshot
 
@@ -25,6 +26,8 @@ def build():
                 for i in range(1,count+1):
                     sid = db.submit(uid,name,(m-1)*10+i,"Example only")
                     db.decide(sid,100,"approved")
+        import_records(db, {1:dict(enumerate(EXAMPLE,1))}, apply=True)
+        (dest / "legacy.jpg").write_bytes(prologue_card("Rowan",EXAMPLE).getvalue())
         pages = db.page(1,2027)
         for m, file in [(0,"annual"),(1,"january"),(8,"august")]:
             (dest/f"{file}.jpg").write_bytes(card(2027,pages,m).getvalue())
@@ -34,7 +37,7 @@ def build():
             h["key"] = h["name"].lower()
         data["hunters"].sort(key=lambda h:h["name"])
         html = (ROOT / "web/index.html").read_text(encoding="utf8")
-        for asset in ("avatar.png","journal.css","journal.js","LUCIDE-LICENSE.txt"):
+        for asset in ("avatar.png","journal.css","journal.js","LUCIDE-LICENSE.txt","first-hunter.png"):
             html = html.replace(asset,"../web/"+asset)
         def write_preview(filename, initial, extra=""):
             payload = json.dumps(data).replace("<",r"\u003c")
@@ -44,6 +47,7 @@ def build():
             (dest / filename).write_text(output,encoding="utf8")
 
         write_preview("index.html","hunter=rowan&month=1")
+        write_preview("prologue.html","hunter=rowan&view=prologue")
         # Simulate the end of December only in this disposable staff preview.
         now = datetime(2027,12,31,tzinfo=UTC)
         data = snapshot(db)

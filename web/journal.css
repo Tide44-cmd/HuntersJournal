@@ -109,3 +109,24 @@ border-image:url(parchment.jpg) 140 62 144 72 stretch;padding:0 2% 4%}
 #hunts article{border-top:1px solid #83552f66;padding:12px 6px}
 #hunts article p{font-size:17px}
 }
+[hidden]{display:none!important}
+#legacy-toggle,#medallion{display:inline-block;margin-top:16px;color:#ffe0a4;border:1px solid #996b38;
+background:#142821;border-radius:5px;padding:10px 16px;font:600 15px Cinzel,Georgia,serif}
+#legacy-toggle:hover,#medallion:hover,#honours button:hover{background:#51381e}
+#archive{text-align:center;margin-top:20px}
+#parchment{position:relative;container-type:inline-size;aspect-ratio:1.5;background:url(prologue.png) center/contain no-repeat;color:#321907}
+#parchment>*{position:absolute;transform:translate(-50%,-50%);font:600 2.85cqw/1 "EB Garamond",Georgia,serif}
+#parchment strong{top:70%;left:50%;max-width:58%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#parchment span{top:81.5%;left:50%;white-space:pre;font:600 1.92cqw/1 Cinzel,Georgia,serif}
+#transcript{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
+#honours{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin-top:24px}
+#honours button{display:flex;gap:14px;align-items:center;text-align:left;overflow-wrap:anywhere;font:600 23px "EB Garamond",Georgia,serif}
+#honours img{width:64px}
+@media(max-width:740px){
+ #transcript{position:static;clip-path:none;height:auto;width:auto;margin-top:16px}
+ #transcript h2{font:600 23px Cinzel,Georgia,serif}
+ #transcript p{font-size:14px;margin:4px 0}
+ #records{display:grid;grid-template:repeat(5,auto)/1fr 1fr;grid-auto-flow:column;gap:0 5%;margin:12px 0 18px}
+ #records div{display:flex;justify-content:space-between;border-bottom:1px solid var(--line);padding:8px 0;font:500 18px "EB Garamond",Georgia,serif}
+ #legacy-summary{font-size:14px}
+}

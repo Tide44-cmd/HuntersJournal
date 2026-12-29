@@ -155,3 +155,38 @@ def card(year, months, month=0):
     state = page_state(months, month)
     with _render_lock:
         return BytesIO(_encoded(year,month,state))
+
+
+@lru_cache(maxsize=1)
+def archive_background():
+    with Image.open(ROOT / "web/prologue.png") as source:
+        return source.convert("RGB")
+
+
+def prologue_card(name, counts):
+    """Render private record details only for this request, sharing the static layer."""
+    with _render_lock:
+        page = archive_background().copy()
+        pen = ImageDraw.Draw(page)
+
+        def centered(x, y, text, size, width, family="EBGaramond"):
+            face = font(size, family)
+            if face.getlength(text) > width:
+                face = font(max(12, int(size * width / face.getlength(text))), family)
+            left, top, right, bottom = pen.textbbox((0, 0), text, font=face)
+            pen.text((x - (right+left)/2, y - (bottom+top)/2), text, font=face, fill=INK)
+
+        for i, count in enumerate(counts):
+            centered(489 if i < 5 else 1414, 303 + (i % 5)*92,
+                     "—" if count is None else str(count), 44, 70)
+        centered(768, 717, " ".join(name.split()), 76, 850)
+        total = sum(n or 0 for n in counts)
+        active = sum(bool(n) for n in counts)
+        caption = (f"{total} Hunt{'s' if total != 1 else ''} "
+                   f"{'Recorded' if None in counts else 'Completed'}")
+        centered(768, 834, caption + f"    •    {active} Month{'s' if active != 1 else ''} Active",
+                 31, 870, "Cinzel")
+        output = BytesIO()
+        page.save(output, "JPEG", quality=84)
+        output.seek(0)
+        return output

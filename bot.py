@@ -10,7 +10,7 @@ from discord import app_commands as app, ui
 from discord.ext import tasks
 from dotenv import load_dotenv
 
-from cards import art, card
+from cards import art, card, prologue_card
 from database import Journal, MONTHS, ROOT, medal
 from publish import publish
 from practice import Sessions
@@ -94,6 +94,37 @@ def listing(year, month, hunts, end, personal=False, store=None):
     return embed
 
 
+class Prologue(Personal):
+    def __init__(self, owner, member, store):
+        super().__init__(owner, store)
+        self.member = member
+
+    @ui.button(label="First Hunter badge", style=discord.ButtonStyle.success)
+    async def badge(self, i, button):
+        await i.response.send_message(label(self.store)+"First Hunter • Trials of the Hunter, 2026",
+                                      file=discord.File(ROOT / "web/first-hunter.png"), ephemeral=True)
+
+    async def send(self, i):
+        check_session(i, self.store)
+        await i.response.defer(ephemeral=True, thinking=True)
+        counts = await asyncio.to_thread(self.store.prologue, self.member.id)
+        if not counts:
+            raise ValueError("No 2026 hunts have been recorded for this hunter yet.")
+        text = " • ".join(f"{MONTHS[m][:3]} {n if n is not None else '—'}"
+                          for m,n in enumerate(counts,1))
+        if None in counts:
+            text += "\nA dash means the record is still missing."
+        if self.store.practice_owner is not None:
+            text += "\nSample totals for this practice session only."
+        embed = discord.Embed(title=label(self.store)+"The Prologue • Trials of the Hunter",
+                              description=text, color=GREEN)
+        embed.set_author(name=self.member.display_name+" • First Hunter")
+        image = await asyncio.to_thread(prologue_card, self.member.display_name, counts)
+        embed.set_image(url="attachment://prologue.jpg")
+        await i.followup.send(embed=embed, file=discord.File(image,filename="prologue.jpg"),
+                              view=self, ephemeral=True)
+
+
 class Book(Personal):
     def __init__(self, owner, member, year, month=0, store=None):
         super().__init__(owner, store)
@@ -131,6 +162,13 @@ class Book(Personal):
         self.forward.disabled = m == 12
         self.forward.label = "Next" if m else "January"
         store = self.store
+        if await asyncio.to_thread(store.prologue,self.member.id):
+            button = ui.Button(label="Prologue", style=discord.ButtonStyle.success, row=3)
+
+            async def archive(i):
+                await Prologue(self.owner, self.member, store).send(i)
+            button.callback = archive
+            self.add_item(button)
         pages = await asyncio.to_thread(store.page, self.member.id, y, m)
         if m:
             tz = await asyncio.to_thread(store.user_zone,self.owner) if pages[m] else None
@@ -350,6 +388,23 @@ async def check_access(token, server, channels, hunt_role=0):
                     ok = False
                 else:
                     print(f"Hunt notifications for @{role.name} • Role mentionable = {role.mentionable}")
+                    target = channels["HUNT_PING_CHANNEL_ID"]
+                    channel = next((c for c in await guild.fetch_channels() if c.id == target), None)
+                    if channel is None:
+                        print("The notification channel is missing from this server.")
+                        ok = False
+                    else:
+                        member = await guild.fetch_member(probe.user.id)
+                        perms = channel.permissions_for(member)
+                        if not (perms.view_channel and perms.send_messages and
+                                (role.mentionable or perms.mention_everyone)):
+                            print("Check View Channel, Send Messages and permission to mention the hunt role.")
+                            ok = False
+                        elif target == channels["ANNOUNCE_CHANNEL_ID"] and not perms.embed_links:
+                            print("Allow Embed Links in the monthly hunts channel.")
+                            ok = False
+                        else:
+                            print(f"Role ping permissions OK in #{channel.name}. No ping sent.")
             await app.CommandTree(probe).fetch_commands(guild=guild)
             print("Server commands are readable.")
         except (discord.Forbidden, discord.NotFound) as exc:
@@ -493,6 +548,8 @@ tree.error(error)
 
 @tree.command(description="Open your journal or another hunter’s journal")
 async def journal(i: discord.Interaction, user: discord.Member = None, year: int = None):
+    if not year and not db.years() and db.prologue((user or i.user).id):
+        return await Prologue(i.user.id, user or i.user, db).send(i)
     await i.response.defer(ephemeral=True)
     year = year or db.default_year()
     if year not in db.years():
@@ -502,6 +559,11 @@ async def journal(i: discord.Interaction, user: discord.Member = None, year: int
     v = Book(i.user.id,user or i.user,year)
     embed, file = await v.render()
     await i.followup.send(embed=embed,file=file,view=v,ephemeral=True)
+
+
+@tree.command(description="Open a First Hunter’s January–October 2026 archive")
+async def prologue(i: discord.Interaction, user: discord.Member = None):
+    await Prologue(i.user.id, user or i.user, db).send(i)
 
 
 @tree.command(description="See the current hunts and your evidence deadline")
@@ -591,12 +653,12 @@ async def timezone(i: discord.Interaction, name: str):
     await i.response.send_message(f"Deadlines now use {name}.", ephemeral=True)
 
 
-@tree.command(description="Opt into public name and journal export or leave it. Git history may retain old versions.")
+@tree.command(description="Share or hide your name, badges and 2026 Prologue. Git history may keep old copies.")
 async def sharing(i: discord.Interaction, public: bool):
     r = db.preference(i.user.id,i.user.display_name,share=public)
     msg = "Your journal will be excluded from the next export. Old public copies may remain."
     if public:
-        msg = f"Your name and earned badges are public on the next export. Your link ends in #hunter={r['public_id']}."
+        msg = f"Your name, badges and any 2026 totals will be public. Your link ends in #hunter={r['public_id']}."
         if os.getenv("PAGES_REPO"):
             owner, repo = os.environ["PAGES_REPO"].split("/")
             msg += f"\nhttps://{owner}.github.io/{repo}/#hunter={r['public_id']}"

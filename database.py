@@ -129,12 +129,13 @@ class Journal:
     def register(self, uid, year, name):
         with self.connect(True) as db:
             db.execute("INSERT OR IGNORE INTO members VALUES(?,datetime('now'))", (uid,))
-            db.execute("INSERT OR IGNORE INTO journals(discord_id,year) VALUES(?,?)", (uid, year))
+            if year is not None:
+                db.execute("INSERT OR IGNORE INTO journals(discord_id,year) VALUES(?,?)", (uid, year))
             db.execute("""INSERT INTO profiles(discord_id,name) VALUES(?,?)
                        ON CONFLICT(discord_id) DO UPDATE SET name=excluded.name""", (uid, name))
 
     def preference(self, uid, name, *, tz=None, share=None):
-        self.register(uid, self.default_year(), name)
+        self.register(uid, self.default_year() if self.years() else None, name)
         with self.connect(True) as db:
             if tz is not None:
                 zone(tz)
@@ -143,6 +144,17 @@ class Journal:
                 db.execute("UPDATE profiles SET public_id=CASE WHEN ? THEN coalesce(public_id,?) END WHERE discord_id=?",
                            (share, secrets.token_hex(8), uid))
             return db.execute("SELECT * FROM profiles WHERE discord_id=?", (uid,)).fetchone()
+
+    @staticmethod
+    def legacy_counts(con, uid):
+        counts = dict(con.execute("SELECT month,hunts FROM prologue WHERE discord_id=?", (uid,)))
+        if any(counts.values()):
+            return tuple(counts.get(m) for m in range(1, 11))
+        return None
+
+    def prologue(self, uid):
+        with self.connect() as con:
+            return self.legacy_counts(con, uid)
 
     def user_zone(self, uid):
         with self.connect() as db:

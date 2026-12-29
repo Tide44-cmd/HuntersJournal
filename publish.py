@@ -23,7 +23,11 @@ def snapshot(db):
             earned = [r[0] for r in con.execute("""SELECT c.id FROM challenges c JOIN submissions s
                 ON c.id=s.hunt_id WHERE s.discord_id=? AND s.status='approved'
                 AND (c.year,c.month)<=(?,?) ORDER BY c.id""", (p["discord_id"], *db.current()))]
-            data["hunters"].append(dict(key=p["public_id"],name=p["name"],earned=earned))
+            hunter = dict(key=p["public_id"],name=p["name"],earned=earned)
+            counts = db.legacy_counts(con, p["discord_id"])
+            if counts:
+                hunter["prologue"] = list(counts)
+            data["hunters"].append(hunter)
     return data
 
 

@@ -60,6 +60,8 @@ Defaults are Europe/London time, a 12-hour proof grace period and a reminder 48 
 
 ### Optional monthly role pings
 
+For A Hunter's Haven, set `ANNOUNCE_CHANNEL_ID=1587255879798104296` in .env, then run `python manage.py haven-pings`. This sets `HUNT_PING_ROLE_ID=1466157287197507696` and `HUNT_PING_CHANNEL_ID=1587255879798104296`. The full monthly post and mention appear together in #monthly-hunts. The default schedule opens each signed month at midnight Europe/London and reminds members 48 hours before the next month begins. No ping goes to Announcements. Run `python bot.py --check-access` to confirm the permission check before restarting.
+
 Add these two lines to your existing .env with `nano .env`. Fill in both numeric IDs when ready. Leaving both blank keeps member pings off.
 
 ```dotenv
@@ -80,7 +82,7 @@ python -m unittest discover -s tests -v
 python benchmark.py
 ```
 
-The access check logs in, reads the server, slash commands and configured channels, then exits. It never posts, syncs commands or starts the scheduler. Read access alone cannot verify sending messages or notifying roles.
+The access check logs in, reads the server, slash commands and configured channels, checks the configured hunt role and channel permissions, then exits. It never posts, syncs commands or starts the scheduler. This checks permissions without testing delivery.
 
 ### If Discord reports 403 Missing Access (50001) during command sync
 
@@ -97,7 +99,7 @@ Run `python bot.py` and keep the SSH window open. If the service is already runn
 
 1. In Discord, use a Moderator, Admin or Manage Server account. Run `/test start` in #monthly-hunts. This opens a private journal set to 15 January 2027. You can choose another month from the optional month menu.
 2. For January, run `/test validate challenge_id:1 evidence:Practice`. For other months, choose an ID from the list. You can also attach a sample screenshot.
-3. Press **Approve** on the private review. Open `/test journal` to see your earned badge and use **Overview** to check monthly progress. Try approving the first three hunts for a bronze medal.
+3. Press **Approve** on the private review. Open `/test journal` to see your earned badge and use **Overview** to check monthly progress. Try approving the first three hunts for a bronze medal. Select **Prologue** to preview the fictional 2026 record and **First Hunter badge** to download the stag.
 4. Submit another hunt. Reopen it with `/test pending`, choose **More proof** or **Reject**, and give a reason. Check `/test submissions`, then try the same ID again with new evidence.
 5. Run `/test end` to discard the temporary journal. Starting another test also resets your progress. Sessions expire after 30 minutes of inactivity or a bot restart. If the buttons time out first, reopen the view with `/test pending` or `/test journal`.
 
@@ -149,3 +151,30 @@ sudo systemctl status discordhuntersjournal --no-pager
 ```
 
 Keep a private backup off the device too. Pulling code does not sign off a new bank. Re-run sign-off only for approved changes to future hunts. Released challenges remain frozen.
+
+## Import the First Hunters
+
+Fill a private copy of the supplied First Hunters workbook. In Discord, enable Developer Mode and right-click each member to copy their **User ID**. Paste it as text into column A, keeping every digit. Column B is an optional private reminder. Fill C–L with whole hunt counts from January through October 2026. Use 0 for a confirmed zero. A blank leaves any saved count untouched. M–O calculate the workbook totals, active months and months entered. Use one row per person. A positive total unlocks the Prologue.
+
+Keep the original worksheet name and headings. Save as an Excel .xlsx file. From your computer in the folder containing the completed workbook, replace the SSH username and host as needed.
+
+```bash
+scp First-Hunters-2026.xlsx yourname@raspberrypi.local:~/First-Hunters-2026.xlsx
+```
+
+On the Pi, use your private home directory for the workbook. Check the proposed changes before applying.
+
+```bash
+cd ~/HuntersJournal
+source .venv/bin/activate
+chmod 600 ~/First-Hunters-2026.xlsx
+python manage.py prologue ~/First-Hunters-2026.xlsx
+```
+
+After checking the preview and backing up your database as in step 7, save the changes.
+
+```bash
+python manage.py prologue ~/First-Hunters-2026.xlsx --apply
+```
+
+The importer validates the whole workbook first. It rejects duplicate or numeric IDs, formulas in counts and out-of-range totals. A correction replaces the selected month's count, and repeating a file never adds its totals twice. Omitted people keep their records. If a record is assigned to the wrong ID, enter explicit zeros for that ID and the correct totals for the intended ID. Reopen `/journal` or `/prologue` in Discord. No restart is needed. Public sharing includes the archive on the next export, including for members who previously opted in. Keep the workbook off GitHub.

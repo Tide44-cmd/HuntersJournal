@@ -16,3 +16,5 @@ web/data.json
 web/*.tmp
 *.zip
 .publish*
+outputs/
+*.xls*

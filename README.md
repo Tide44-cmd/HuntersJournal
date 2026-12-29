@@ -36,6 +36,7 @@ Set [optional role pings](PI-SETUP.md#optional-monthly-role-pings) for monthly r
 | Command | Who | What it does |
 |---|---|---|
 | `/journal [user] [year]` | Everyone | Browse a hunter’s annual overview and monthly pages. Future months stay locked. |
+| `/prologue [user]` | Everyone | Open a First Hunter's parchment and download the commemorative stag badge. |
 | `/challenges` | Everyone | Show the ten current challenges, IDs and your deadline. |
 | `/validate challenge_id [evidence] [image]` | Everyone | Submit at least one kind of proof. |
 | `/submissions` | Everyone | Check your pending and past decisions privately. |
@@ -52,6 +53,14 @@ Set [optional role pings](PI-SETUP.md#optional-monthly-role-pings) for monthly r
 **[Practise before launch](PI-SETUP.md#try-the-bot-before-january)** with `/test start`, then `/test validate challenge_id:1 evidence:Practice`. Press **Approve** and check `/test journal`. Practice reads the 2027 CSV into a separate temporary database per staff member, even before live sign-off. It skips channel posts, DMs and public exports. Starting again, ending the session, restarting the bot or leaving it idle for 30 minutes clears practice progress. Commands without the `/test` prefix always use the live journal.
 
 Releases follow the server clock. Hunters should finish the activity in the challenge month. The proof deadline is the next local midnight after that month plus 12 hours by default. Staff verify completion dates from evidence. An unset timezone uses the server timezone. A timezone change affects open and past deadline calculations.
+
+## The Prologue
+
+![A fictional hunter's January to October 2026 record](preview/legacy.jpg)
+
+One or more recorded hunts in January–October 2026 unlocks the **First Hunter** badge and Prologue button in Discord. This archive stays separate from annual scores and medals. A dash indicates a missing record. Open [the local website preview](preview/prologue.html) in a browser from a checkout or run `/test start`, then `/test journal` and select **Prologue**. Both examples use fictional totals.
+
+Use the [workbook import instructions](PI-SETUP.md#import-the-first-hunters) to preview and apply verified totals. The spreadsheet's optional name column stays private. Hunters with public sharing enabled appear under their Discord display name in the **Hall of the First Hunters**. They can link directly to their Prologue. Use `/sharing public:False` to withdraw from future exports.
 
 ## Prepare a season
 
@@ -74,7 +83,7 @@ The public site serves static files. No connection to the Pi, open ports or brow
 2. For automatic refresh create a fine-grained personal access token restricted to that one site repository with Contents read/write. The default branch must allow this account to commit. Set `PAGES_REPO=owner/repository` and `PAGES_TOKEN` in the Pi's private .env. Restart the bot. The [GitHub contents API](https://docs.github.com/en/rest/repos/contents#create-or-update-file-contents) uploads only changed data.json. Leave both values blank for local-only mode.
 3. Verify the site at https://OWNER.github.io/REPOSITORY/ after Pages builds. Users who opt in can copy a share link. The supplied link assumes the standard project Pages URL.
 
-The snapshot includes released challenges, aggregate counts, and an opt-in hunter’s display name, random public key and approved hunt IDs. **Opting out removes the profile from the next snapshot, but old Git commits, caches and copies can retain it.** All members can still view journals within Discord. Never put the database, draft bank, .env, preview data or source directory in the Pages repo. Badge artwork is public even for future months.
+The snapshot includes released challenges, aggregate counts, and an opt-in hunter’s display name, random public key, approved hunt IDs and any 2026 monthly totals. **Opting out removes the profile from the next snapshot, but old Git commits, caches and copies can retain it.** All members can still view journals within Discord. Never put workbooks, the database, draft bank, .env, preview data or source directory in the Pages repo. Badge artwork is public even for future months.
 
 The private database holds Discord IDs, submissions, evidence text, decisions, staff IDs, reasons and timestamps. Pending screenshots are stored locally for retries. On review the bot clears the image column and tries to remove the Discord attachment. Backups, Discord copies and SQLite free space may retain data. Restrict the database and backups to trusted staff.
 
