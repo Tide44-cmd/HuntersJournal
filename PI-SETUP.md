@@ -27,12 +27,23 @@ pwd
 ls -a
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -r requirements.txt
+python -m pip install --upgrade pip
+python -m pip install --only-binary=pillow -r requirements.txt
+python -m pip check
 ```
 
 The first `pwd` prints your home directory. The second should print that path followed by `/HuntersJournal`. You should see `bot.py`, `practice.py` and `requirements.txt` there. The final argument to `git clone` fixes the destination even if you start inside another bot's folder. [Git's depth option](https://git-scm.com/docs/git-clone) limits the history to one commit. You get all current files and can still pull updates. If you already cloned the repository, skip cloning and use step 7 for updates.
 
-Use a separate environment for this bot. If a dependency needs compilation on 32-bit Pi OS, install `sudo apt install build-essential python3-dev libjpeg-dev zlib1g-dev` and retry.
+Use a separate environment for this bot. The [pip binary option](https://pip.pypa.io/en/stable/cli/pip_install/#cmdoption-only-binary) asks for a prebuilt Pillow package so the Pi can skip compiling the image library. If you see a Pillow name mismatch or a missing JPEG error followed by `No module named 'discord'`, run the three pip commands above again with the updated requirements. A failed install can leave discord.py uninstalled. Keep your existing .env.
+
+Only if pip reports no matching Pillow wheel after the upgrade, install the [build dependencies](https://pillow.readthedocs.io/en/stable/installation/building-from-source.html) including FreeType for the journal fonts. This slower fallback lets the Pi build Pillow locally.
+
+```bash
+sudo apt update
+sudo apt install -y build-essential python3-dev libjpeg-dev zlib1g-dev libfreetype6-dev
+MAX_CONCURRENCY=1 python -m pip install --no-cache-dir -r requirements.txt
+python -m pip check
+```
 
 ## 3. Set local configuration
 
@@ -108,7 +119,8 @@ umask 077
 mkdir -p ~/journal-backups
 sqlite3 hunters_haven.db ".backup '$HOME/journal-backups/journal-$(date +%Y%m%d-%H%M%S).db'"
 git pull --ff-only origin master
-python -m pip install -r requirements.txt
+python -m pip install --only-binary=pillow -r requirements.txt
+python -m pip check
 sudo systemctl restart discordhuntersjournal
 sudo systemctl status discordhuntersjournal --no-pager
 ```
