@@ -42,6 +42,12 @@ The monthly medal uses that month's first hunt illustration, even if the first h
 | `/journalstats [year]` | Everyone | Show community totals and top hunts. Public only in #monthly-hunts, private elsewhere. |
 | `/pending` | Staff | Browse pending submissions, oldest first. |
 | `/verify user challenge_id` | Staff | Open one pending claim with the same decision buttons. |
+| `/test start [month]` | Staff | Start a fresh private simulation on the 15th of a 2027 month. Defaults to January. |
+| `/test validate challenge_id [evidence] [image]` | Staff | Submit practice evidence and review your own claim privately. |
+| `/test pending` · `/test submissions` | Staff | Reopen a practice review or read the results. |
+| `/test journal` · `/test end` | Staff | View your simulated progress or delete your test journal. |
+
+**[Practise before launch](PI-SETUP.md#try-the-bot-before-january)** with `/test start`, then `/test validate challenge_id:1 evidence:Practice`. Press **Approve** and check `/test journal`. Practice reads the 2027 CSV into a separate temporary database per staff member, even before live sign-off. It skips channel posts, DMs and public exports. Starting again, ending the session, restarting the bot or leaving it idle for 30 minutes clears practice progress. Commands without the `/test` prefix always use the live journal.
 
 Releases follow the server clock. Hunters should finish the activity in the challenge month. The proof deadline is the next local midnight after that month plus 12 hours by default. Staff verify completion dates from evidence. An unset timezone uses the server timezone. A timezone change affects open and past deadline calculations.
 

@@ -49,6 +49,10 @@ def bank(path):
 
 
 class Journal:
+    # Only the isolated PracticeJournal overrides this. Live reviewers can
+    # never approve their own evidence, including via a stale button.
+    practice_owner = None
+
     def __init__(self, path=ROOT / "hunters_haven.db", tz="Europe/London", grace=12, clock=None):
         self.path = path
         self.tz = zone(tz)
@@ -217,8 +221,9 @@ class Journal:
             raise ValueError("Please give the hunter a reason.")
         with self.connect(True) as db:
             changed = db.execute("""UPDATE submissions SET status=?, reviewer=?, reason=?, decided=?, image=NULL
-                WHERE id=? AND status='pending' AND discord_id!=?""",
-                (decision, reviewer, reason.strip(), int(self.clock().timestamp()), sid, reviewer)).rowcount
+                WHERE id=? AND status='pending' AND (discord_id!=? OR discord_id=?)""",
+                (decision, reviewer, reason.strip(), int(self.clock().timestamp()), sid,
+                 reviewer, self.practice_owner)).rowcount
             if not changed:
                 raise ValueError("Already reviewed, missing, or your own submission.")
 

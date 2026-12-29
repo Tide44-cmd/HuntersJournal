@@ -18,16 +18,21 @@ From your computer run `ssh yourname@raspberrypi.local`. Use your own Pi usernam
 
 ```bash
 cd ~
+pwd
 sudo apt update
 sudo apt install -y git python3 python3-pip python3-venv sqlite3
-git clone --depth 1 https://github.com/Tide44-cmd/HuntersJournal.git
+git clone --depth 1 https://github.com/Tide44-cmd/HuntersJournal.git "$HOME/HuntersJournal"
 cd ~/HuntersJournal
+pwd
+ls -a
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 ```
 
-Use a separate environment for this bot. If a dependency needs compilation on 32-bit Pi OS, install `sudo apt install build-essential python3-dev libjpeg-dev zlib1g-dev` and retry. If the folder already contains a clone, use the update steps below.
+The first `pwd` prints your home directory. The second should print that path followed by `/HuntersJournal`. You should see `bot.py`, `practice.py` and `requirements.txt` there. The final argument to `git clone` fixes the destination even if you start inside another bot's folder. [Git's depth option](https://git-scm.com/docs/git-clone) limits the history to one commit. You get all current files and can still pull updates. If you already cloned the repository, skip cloning and use step 7 for updates.
+
+Use a separate environment for this bot. If a dependency needs compilation on 32-bit Pi OS, install `sudo apt install build-essential python3-dev libjpeg-dev zlib1g-dev` and retry.
 
 ## 3. Set local configuration
 
@@ -52,14 +57,28 @@ python benchmark.py
 
 The benchmark measures renders using example progress. It excludes Discord upload time. The bot creates a fresh database if none exists. To migrate an existing installation, restore your private SQLite backup to ~/HuntersJournal/hunters_haven.db before signing off or starting the bot.
 
-After staff approve the challenges, run
+### Try the bot before January
+
+Run `python bot.py` and keep the SSH window open. If the service is already running, use that instance instead. You can practise before signing off the year. Keep the Pi clock at its real time.
+
+1. In Discord, use a Moderator, Admin or Manage Server account. Run `/test start` in #monthly-hunts. This opens a private journal set to 15 January 2027. You can choose another month from the optional month menu.
+2. For January, run `/test validate challenge_id:1 evidence:Practice`. For other months, choose an ID from the list. You can also attach a sample screenshot.
+3. Press **Approve** on the private review. Open `/test journal` to see your earned badge and use **Overview** to check monthly progress. Try approving the first three hunts for a bronze medal.
+4. Submit another hunt. Reopen it with `/test pending`, choose **More proof** or **Reject**, and give a reason. Check `/test submissions`, then try the same ID again with new evidence.
+5. Run `/test end` to discard the temporary journal. Starting another test also resets your progress. Sessions expire after 30 minutes of inactivity or a bot restart. If the buttons time out first, reopen the view with `/test pending` or `/test journal`.
+
+**Use the /test prefix throughout.** Ordinary commands always reach the live journal. Practice runs privately per staff member. It skips staff channel posts, pings, DMs and website updates. Use sample evidence because replies and uploads still pass through Discord. Ending a session deletes the bot's temporary database. Earlier replies may still be visible to you.
+
+### Prepare the live season
+
+Press Ctrl+C to stop a foreground bot. After staff approve the challenges, run
 
 ```bash
 python manage.py sign-off 2027 challenges-2027.csv
 python bot.py
 ```
 
-The bot catches up missed posts for the current signed month on startup. Future months stay sealed. Check /journal and /challenges in #monthly-hunts. When a month is live submit with /validate and check the private channel and /pending from a different staff account. Press Ctrl+C to stop the test.
+The bot catches up missed posts for the current signed month on startup. Future months stay sealed. Check /journal and /challenges in #monthly-hunts. Live submissions require a different reviewer. Press Ctrl+C to stop a foreground bot before installing the service.
 
 ## 5. Enable automatic startup
 

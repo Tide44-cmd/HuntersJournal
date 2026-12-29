@@ -229,3 +229,109 @@ class DiscordTests(Fixture, unittest.IsolatedAsyncioTestCase):
             self.assertTrue(bot.staff(i))
             i.guild_id=2
             self.assertFalse(bot.staff(i))
+
+
+class PracticeTests(Fixture, unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        super().setUp()
+        self.enterContext(patch.object(bot, "sessions", bot.Sessions()))
+        self.enterContext(patch.object(bot, "db", self.db))
+        self.enterContext(patch.object(bot.client, "server", 1, create=True))
+        self.enterContext(patch.object(bot.client, "roles", {42}, create=True))
+        self.fetch = self.enterContext(patch.object(bot.client, "fetch_user", AsyncMock()))
+        self.channel = self.enterContext(patch.object(bot.client, "channel"))
+        self.i = SimpleNamespace(guild_id=1, user=SimpleNamespace(
+            id=10, display_name="Rowan", roles=[SimpleNamespace(id=42)]),
+            permissions=SimpleNamespace(manage_guild=False), response=AsyncMock(), followup=AsyncMock())
+        self.addAsyncCleanup(bot.sessions.end, 10)
+
+    async def test_private_approval_before_launch(self):
+        self.now = datetime(2026,12,20,tzinfo=UTC)
+        i = self.i
+        before = self.db.path.read_bytes()
+        await bot.test_start.callback(i)
+        store = bot.sessions.get(10)
+        self.assertEqual(store.current(), (2027,1))
+        self.assertFalse(store.page(10,2027)[2])
+        self.assertFalse(self.db.page(10,2027)[1])
+        await bot.test_validate.callback(i, 1, "Practice")
+        view = i.followup.send.await_args.kwargs["view"]
+        self.assertFalse(view.is_persistent())
+        self.assertFalse(view.children[0].custom_id.startswith("review:"))
+        await bot.test_pending.callback(i)
+        queue = i.response.send_message.await_args.kwargs["view"]
+        await next(b for b in queue.children if b.label == "Review 1").callback(i)
+        await i.followup.send.await_args.kwargs["view"].children[0].callback(i)
+        self.assertTrue(store.page(10,2027)[1][0]["earned"])
+        self.assertFalse(store.pending())
+        await bot.test_submissions.callback(i)
+        self.assertIn("Approved", i.response.send_message.await_args.kwargs["embed"].fields[0].value)
+        await bot.test_journal.callback(i)
+        result = i.followup.send.await_args.kwargs
+        self.assertIn("TEST", result["embed"].title)
+        self.assertIs(result["view"].store, store)
+        result["file"].close()
+        await bot.test_end.callback(i)
+        self.assertFalse(Path(store.path).exists())
+        self.assertEqual(self.db.path.read_bytes(), before)
+        self.assertTrue(all(c.kwargs["ephemeral"] for c in
+                            i.followup.send.await_args_list + i.response.send_message.await_args_list))
+        self.fetch.assert_not_called()
+        self.channel.assert_not_called()
+
+    async def test_stale_reviews_and_matching_live_ids(self):
+        i = self.i
+        live_id = self.db.submit(10,"Rowan",1,"Live proof")
+        await bot.test_start.callback(i)
+        first = bot.sessions.get(10)
+        await bot.test_validate.callback(i,1,"Practice")
+        review = i.followup.send.await_args.kwargs["view"]
+        self.assertEqual(live_id, first.pending()[0]["id"])
+        with self.assertRaises(ValueError):
+            await bot.Review(live_id).children[0].callback(i)
+        await bot.test_start.callback(i,2)
+        await bot.test_validate.callback(i,11,"Practice")
+        await bot.sessions.end(10, first)
+        with self.assertRaises(ValueError):
+            await review.children[0].callback(i)
+        self.assertEqual(bot.sessions.get(10).get(1)["status"],"pending")
+        self.assertEqual(self.db.get(live_id)["status"],"pending")
+        self.assertFalse(Path(first.path).exists())
+
+    async def test_access_and_expiration(self):
+        i = self.i
+        i.user.roles = []
+        with self.assertRaises(ValueError):
+            await bot.test_start.callback(i)
+        i.permissions.manage_guild = True
+        await bot.test_start.callback(i,12)
+        store = bot.sessions.get(10)
+        await bot.test_validate.callback(i,120,"Practice")
+        approve = i.followup.send.await_args.kwargs["view"].children[0]
+        i.user.id = 11
+        with self.assertRaises(ValueError):
+            await approve.callback(i)
+        i.user.id = 10
+        i.permissions.manage_guild = False
+        with self.assertRaises(ValueError):
+            await approve.callback(i)
+        i.permissions.manage_guild = True
+        await bot.sessions.end(10,store)
+        with self.assertRaises(ValueError):
+            await approve.callback(i)
+        self.assertFalse(Path(store.path).exists())
+
+    async def test_unsigned_season_and_feedback(self):
+        i = self.i
+        with self.db.connect(True) as conn:
+            conn.execute("DELETE FROM seasons")
+        await bot.test_start.callback(i)
+        store = bot.sessions.get(10)
+        for sid, decision in enumerate(("more proof","rejected","approved"),1):
+            await bot.test_validate.callback(i,1,"Proof")
+            await bot.resolve(i,sid,decision,store,"Practice feedback")
+        self.assertEqual(len(store.history(10)),3)
+        self.assertFalse(self.db.years())
+        self.assertFalse(self.db.history(10))
+        self.fetch.assert_not_called()
+        self.channel.assert_not_called()

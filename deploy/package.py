@@ -9,7 +9,7 @@ site = ["index.html","journal.js","journal.css","avatar.png","overview.png","par
         "fonts/Cinzel.ttf","fonts/EBGaramond.ttf","fonts/Cinzel-OFL.txt","fonts/EBGaramond-OFL.txt",
         "LUCIDE-LICENSE.txt",*badges]
 private = [
-    "bot.py","database.py","cards.py","publish.py","manage.py","schema.sql","requirements.txt",
+    "bot.py","practice.py","database.py","cards.py","publish.py","manage.py","schema.sql","requirements.txt",
     ".gitignore",".env.example","README.md","PI-SETUP.md","PROFILE.md","challenges-2027.csv",
     "deploy/discordhuntersjournal.service","deploy/install-service.sh",".gitattributes",
     "deploy/hunters-journal.service","tests/test_journal.py","preview.py","preview/badges.html",

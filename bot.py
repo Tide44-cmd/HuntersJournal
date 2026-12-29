@@ -12,11 +12,24 @@ from dotenv import load_dotenv
 from cards import art, card
 from database import Journal, MONTHS, ROOT, medal
 from publish import publish
+from practice import Sessions
 
 LOG = logging.getLogger("haven")
 GREEN = 0x286050
 NO_PINGS = discord.AllowedMentions.none()
 db = Journal()
+sessions = Sessions()
+
+
+def label(store):
+    return "🧪 TEST • " if store.practice_owner is not None else ""
+
+
+def check_session(i, store):
+    if store.practice_owner is not None:
+        require_staff(i)
+        if i.user.id != store.practice_owner or sessions.get(i.user.id) is not store:
+            raise ValueError("This test has ended. Open your current /test journal.")
 
 
 def staff(i):
@@ -26,7 +39,7 @@ def staff(i):
 
 def require_staff(i):
     if not staff(i):
-        raise ValueError("Only the events team and server managers can review submissions.")
+        raise ValueError("Only the events team and server managers can use this action.")
 
 
 async def error(i, exc):
@@ -35,7 +48,7 @@ async def error(i, exc):
         message = str(exc)
     else:
         LOG.error("Interaction failed", exc_info=exc)
-        message = "I couldn't finish that action. Check /submissions or try again."
+        message = "I couldn't finish that action. Please try again."
     send = i.followup.send if i.response.is_done() else i.response.send_message
     await send(message, ephemeral=True)
 
@@ -46,35 +59,43 @@ class View(ui.View):
 
 
 class Personal(View):
-    def __init__(self, owner):
+    def __init__(self, owner, store=None):
         super().__init__(timeout=600)
         self.owner = owner
+        self.store = store if store is not None else db
 
     async def interaction_check(self, i):
         if self.owner != i.user.id:
             await i.response.send_message("Open your own copy with a slash command.", ephemeral=True)
             return False
+        check_session(i, self.store)
         return True
 
 
-def listing(year, month, hunts, end, personal=False):
+def listing(year, month, hunts, end, personal=False, store=None):
+    test = store is not None and store.practice_owner is not None
+    prefix = label(store) if test else ""
     if not hunts:
-        return discord.Embed(title=f"{MONTHS[month]} {year} • Locked",
+        return discord.Embed(title=f"{prefix}{MONTHS[month]} {year} • Locked",
                              description="Come back soon, hunter. The challenge awaits.", color=GREEN)
     lines = []
     for c in hunts:
         icon = "✅" if personal and c["earned"] else c["icon"]
         lines.append(f"{icon} **#{c['id']}  {c['name']}**\n{c['description']}")
-    embed = discord.Embed(title=f"{MONTHS[month]} {year} • Hunts", color=GREEN,
+    embed = discord.Embed(title=f"{prefix}{MONTHS[month]} {year} • Hunts", color=GREEN,
                           description="\n".join(lines))
+    if test:
+        embed.add_field(name="Practice only", value="Use /test validate with a hunt ID and proof. "
+                        "Only /test commands use this simulated journal.")
+        return embed
     embed.add_field(name="Claim a badge", value=f"Use /validate with the hunt ID and proof.\n"
                     f"{'Your' if personal else 'Default'} deadline <t:{int(end.timestamp())}:F> • /timezone to customise.")
     return embed
 
 
 class Book(Personal):
-    def __init__(self, owner, member, year, month=0):
-        super().__init__(owner)
+    def __init__(self, owner, member, year, month=0, store=None):
+        super().__init__(owner, store)
         self.member, self.year, self.month = member, year, month
         menu = ui.Select(placeholder="Select month", row=2, options=[
             discord.SelectOption(label=MONTHS[m], value=str(m)) for m in range(1,13)])
@@ -86,7 +107,7 @@ class Book(Personal):
 
     async def open(self, i, month):
         await i.response.defer()
-        v = Book(self.owner, self.member, self.year, month)
+        v = Book(self.owner, self.member, self.year, month, self.store)
         embed, file = await v.render()
         await i.edit_original_response(embed=embed, attachments=[file], view=v)
 
@@ -108,10 +129,11 @@ class Book(Personal):
         self.overview.disabled = m == 0
         self.forward.disabled = m == 12
         self.forward.label = "Next" if m else "January"
-        pages = await asyncio.to_thread(db.page, self.member.id, y, m)
+        store = self.store
+        pages = await asyncio.to_thread(store.page, self.member.id, y, m)
         if m:
-            tz = await asyncio.to_thread(db.user_zone,self.owner) if pages[m] else None
-            embed = listing(y, m, pages[m], db.deadline(y,m,tz), True)
+            tz = await asyncio.to_thread(store.user_zone,self.owner) if pages[m] else None
+            embed = listing(y, m, pages[m], store.deadline(y,m,tz), True, store)
             embed.set_author(name=self.member.display_name)
             tier = medal(sum(h["earned"] for h in pages[m]))
             for hunt in pages[m]:
@@ -120,18 +142,19 @@ class Book(Personal):
                     row=(hunt["slot"]-1)//5)
 
                 async def detail(i, h=hunt):
-                    text = f"**#{h['id']} • {h['name']}**\n{h['description']}\n"
+                    text = f"{label(store)}**#{h['id']} • {h['name']}**\n{h['description']}\n"
                     if h["earned"]:
                         await i.response.send_message(text + "Earned • " + (tier or "bronze").title(),
                            file=discord.File(art(m,h["slot"],tier)), ephemeral=True)
                     else:
-                        await i.response.send_message(text+f"Use /validate challenge_id:{h['id']} with evidence.",
+                        cmd = "/test validate" if store.practice_owner is not None else "/validate"
+                        await i.response.send_message(text+f"Use {cmd} challenge_id:{h['id']} with evidence.",
                                                       ephemeral=True)
                 button.callback = detail
                 self.add_item(button)
         else:
             counts = [sum(h["earned"] for h in rows) for rows in pages.values()]
-            embed = discord.Embed(title=f"{self.member.display_name} • {y}",
+            embed = discord.Embed(title=f"{label(store)}{self.member.display_name} • {y}",
                 description=f"**{sum(counts)}/120** hunts • **{sum(n>=3 for n in counts)}** medals • "
                             f"**{counts.count(10)}** gold months\nSelect a month to see the hunts.  🥉 3   🥈 7   🥇 10", color=GREEN)
         embed.set_image(url="attachment://journal.jpg")
@@ -140,20 +163,20 @@ class Book(Personal):
 
 
 class ListView(Personal):
-    def __init__(self, owner, queue=False, page=0):
-        super().__init__(owner)
+    def __init__(self, owner, queue=False, page=0, store=None):
+        super().__init__(owner, store)
         self.queue, self.page = queue, page
 
     def render(self, i):
         if self.queue:
             require_staff(i)
-        rows = db.pending() if self.queue else db.history(self.owner)
+        rows = self.store.pending() if self.queue else self.store.history(self.owner)
         pages = max(1, (len(rows)+4)//5)
         self.page = min(self.page, pages-1)
         self.prev.disabled = self.page == 0
         self.next.disabled = self.page >= pages-1
         title = "Awaiting review" if self.queue else "Your submissions"
-        embed = discord.Embed(title=f"{title} • {len(rows)}", color=GREEN)
+        embed = discord.Embed(title=f"{label(self.store)}{title} • {len(rows)}", color=GREEN)
         embed.set_footer(text=f"Page {self.page+1} / {pages}")
         for r in rows[self.page*5:self.page*5+5]:
             if self.queue:
@@ -162,18 +185,21 @@ class ListView(Personal):
 
                 async def inspect(i, sid=r["id"]):
                     require_staff(i)
-                    await show_review(i, sid)
+                    await show_review(i, sid, self.store)
                 button.callback = inspect
                 self.add_item(button)
             else:
                 value = f"{r['status'].title()} • <t:{r['submitted']}:d>\n{r['reason'] or ''}"
                 if r["status"] == "more proof":
-                    value += f"\nResubmit with /validate. Extension until <t:{r['decided']+72*3600}:f>."
+                    if self.store.practice_owner is not None:
+                        value += "\nResubmit with /test validate."
+                    else:
+                        value += f"\nResubmit with /validate. Extension until <t:{r['decided']+72*3600}:f>."
             embed.add_field(name=f"{r['id']}  •  #{r['hunt_id']}  {r['name']}", value=value, inline=False)
         return embed
 
     async def move(self, i, delta):
-        view = ListView(self.owner, self.queue, self.page+delta)
+        view = ListView(self.owner, self.queue, self.page+delta, self.store)
         await i.response.edit_message(embed=view.render(i), view=view)
 
     @ui.button(label="Previous", row=1)
@@ -189,12 +215,15 @@ class ListView(Personal):
         await self.move(i,1)
 
 
-def proof(r):
-    embed = discord.Embed(title=f"Review {r['id']}   •   #{r['hunt_id']}  {r['name']}",
+def proof(r, store=None):
+    store = store if store is not None else db
+    embed = discord.Embed(title=f"{label(store)}Review {r['id']}   •   #{r['hunt_id']}  {r['name']}",
         description=f"<@{r['discord_id']}>   •   <t:{r['submitted']}:f>\n{r['description']}", color=GREEN)
     if r["evidence"]:
         embed.add_field(name="Evidence", value=discord.utils.escape_markdown(r["evidence"]), inline=False)
-    data = dict(embed=embed, view=Review(r["id"]))
+    if store.practice_owner is not None:
+        embed.set_footer(text="Private practice • Review your own claim below or reopen it with /test pending.")
+    data = dict(embed=embed, view=Review(r["id"], store))
     if r["image"]:
         filename = "proof." + r["extension"]
         data["file"] = discord.File(BytesIO(r["image"]), filename=filename)
@@ -202,28 +231,37 @@ def proof(r):
     return data
 
 
-async def show_review(i, sid):
+async def show_review(i, sid, store):
+    check_session(i, store)
     await i.response.defer(ephemeral=True)
-    r = await asyncio.to_thread(db.get, sid)
+    r = await asyncio.to_thread(store.get, sid)
     if r["status"] != "pending":
         raise ValueError("That submission was already reviewed.")
-    await i.followup.send(**proof(r), ephemeral=True)
+    await i.followup.send(**proof(r, store), ephemeral=True)
 
 
-async def resolve(i, sid, decision, reason=""):
+async def resolve(i, sid, decision, store, reason=""):
     require_staff(i)
+    check_session(i, store)
     await i.response.defer(ephemeral=True, thinking=True)
-    r = await asyncio.to_thread(db.get, sid)
-    await asyncio.to_thread(db.decide, sid, i.user.id, decision, reason)
+    r = await asyncio.to_thread(store.get, sid)
+    await asyncio.to_thread(store.decide, sid, i.user.id, decision, reason)
     note = f"#{r['hunt_id']} {r['name']} • **{decision}**"
     if reason:
         note += "\n" + reason
     if decision == "more proof":
-        note += "\nUse /validate again with all evidence. You have at least 72 hours."
+        if store.practice_owner is not None:
+            note += "\nResubmit with /test validate."
+        else:
+            note += "\nUse /validate again with all evidence. You have at least 72 hours."
     if decision == "approved":
-        rows = db.page(r["discord_id"], r["year"])[r["month"]]
+        rows = store.page(r["discord_id"], r["year"], r["month"])[r["month"]]
         count = sum(c["earned"] for c in rows)
         note += f"\n{MONTHS[r['month']]} • {count}/10 • {medal(count).title() or 'No medal yet'}"
+    if store.practice_owner is not None:
+        await i.followup.send(label(store)+note+"\nCheck /test journal or /test submissions.",
+                              ephemeral=True, allowed_mentions=NO_PINGS)
+        return
     if r["message_id"]:
         try:
             msg = client.review_channel().get_partial_message(r["message_id"])
@@ -241,31 +279,36 @@ async def resolve(i, sid, decision, reason=""):
 
 
 class Reason(ui.Modal):
-    def __init__(self, sid, decision):
-        super().__init__(title=decision.title())
-        self.sid, self.decision = sid, decision
+    def __init__(self, sid, decision, store):
+        super().__init__(title=label(store)+decision.title())
+        self.sid, self.decision, self.store = sid, decision, store
         self.reason = ui.TextInput(label="Reason for the hunter", style=discord.TextStyle.paragraph, max_length=400)
         self.add_item(self.reason)
 
     async def on_submit(self, i):
-        await resolve(i, self.sid, self.decision, self.reason.value)
+        await resolve(i, self.sid, self.decision, self.store, self.reason.value)
 
     async def on_error(self, i, exc):
         await error(i, exc)
 
 
 class Review(View):
-    def __init__(self, sid):
-        super().__init__(timeout=None)
-        for label, action, style in [("Approve","approved",3),("More proof","more proof",2),("Reject","rejected",4)]:
-            button = ui.Button(label=label, style=discord.ButtonStyle(style), custom_id=f"review:{sid}:{style}")
+    def __init__(self, sid, store=None):
+        store = store if store is not None else db
+        test = store.practice_owner is not None
+        super().__init__(timeout=600 if test else None)
+        for title, action, style in [("Approve","approved",3),("More proof","more proof",2),("Reject","rejected",4)]:
+            # Random component IDs in practice never dispatch to a persistent live review.
+            button = ui.Button(label=title, style=discord.ButtonStyle(style),
+                               custom_id=None if test else f"review:{sid}:{style}")
 
             async def review(i, decision=action):
                 require_staff(i)
+                check_session(i, store)
                 if decision == "approved":
-                    await resolve(i, sid, decision)
+                    await resolve(i, sid, decision, store)
                 else:
-                    await i.response.send_modal(Reason(sid, decision))
+                    await i.response.send_modal(Reason(sid, decision, store))
             button.callback = review
             self.add_item(button)
 
@@ -280,6 +323,11 @@ class GuildCommands(app.CommandTree):
 
 
 class Haven(discord.Client):
+    async def close(self):
+        for owner in list(sessions.active):
+            await sessions.end(owner)
+        await super().close()
+
     def channel(self, cid):
         ch = self.get_channel(cid)
         if not isinstance(ch, discord.TextChannel) or ch.guild.id != self.server:
@@ -381,6 +429,11 @@ async def challenges(i: discord.Interaction):
 async def validate(i: discord.Interaction, challenge_id: app.Range[int,1,2147483647],
                    evidence: app.Range[str,1,500] = None, image: discord.Attachment = None):
     client.review_channel()
+    await submit_claim(i,db,challenge_id,evidence,image)
+
+
+async def submit_claim(i, store, challenge_id, evidence, image):
+    check_session(i,store)
     await i.response.defer(ephemeral=True)
     raw = ext = None
     if image:
@@ -395,7 +448,17 @@ async def validate(i: discord.Interaction, challenge_id: app.Range[int,1,2147483
             ext = "webp"
         else:
             raise ValueError("Upload a PNG, JPEG or WebP screenshot.")
-    sid = await asyncio.to_thread(db.submit, i.user.id, i.user.display_name, challenge_id, evidence or "",raw,ext)
+    try:
+        sid = await asyncio.to_thread(store.submit, i.user.id, i.user.display_name, challenge_id, evidence or "",raw,ext)
+    except ValueError as exc:
+        if store.practice_owner is None:
+            raise
+        hint = str(exc).replace("/challenges", "/test journal").replace("/submissions", "/test submissions")
+        raise ValueError(label(store) + hint) from exc
+    if store.practice_owner is not None:
+        r = await asyncio.to_thread(store.get,sid)
+        await i.followup.send(**proof(r,store),ephemeral=True)
+        return
     await i.followup.send(f"Submission {sid} is queued. Track it with /submissions.",ephemeral=True)
 
 
@@ -416,7 +479,7 @@ async def verify(i: discord.Interaction, user: discord.Member, challenge_id: int
     require_staff(i)
     for r in db.pending():
         if r["discord_id"] == user.id and r["hunt_id"] == challenge_id:
-            return await show_review(i,r["id"])
+            return await show_review(i,r["id"],db)
     raise ValueError("No matching pending submission.")
 
 
@@ -450,6 +513,67 @@ async def sharing(i: discord.Interaction, public: bool):
             owner, repo = os.environ["PAGES_REPO"].split("/")
             msg += f"\nhttps://{owner}.github.io/{repo}/#hunter={r['public_id']}"
     await i.response.send_message(msg, ephemeral=True)
+
+
+practice = app.Group(name="test", description="Staff • Practise submissions and reviews in a private 2027 journal")
+tree.add_command(practice)
+
+
+def practice_store(i):
+    require_staff(i)
+    return sessions.get(i.user.id)
+
+
+@practice.command(name="start", description="Start or reset your private test journal for a month of 2027")
+@app.choices(month=[app.Choice(name=MONTHS[m], value=m) for m in range(1, 13)])
+async def test_start(i: discord.Interaction, month: int = 1):
+    require_staff(i)
+    await i.response.defer(ephemeral=True)
+    store = await sessions.start(i.user.id, month, db.tz.key, db.grace.total_seconds()/3600)
+    rows = (await asyncio.to_thread(store.page, i.user.id, 2027, month))[month]
+    embed = listing(2027, month, rows, store.deadline(2027, month), True, store)
+    await i.followup.send(
+        f"{label(store)}15 {MONTHS[month]} 2027 • Only you can see these replies.\n"
+        f"Try `/test validate challenge_id:{rows[0]['id']} evidence:Practice` and press **Approve**. "
+        "Open `/test journal` to see your badge. "
+        "Progress clears after 30 minutes of inactivity or with `/test end`.",
+        embed=embed, ephemeral=True)
+
+
+@practice.command(name="validate", description="Submit practice evidence and review it privately")
+async def test_validate(i: discord.Interaction, challenge_id: app.Range[int, 1, 2147483647],
+                        evidence: app.Range[str, 1, 500] = None, image: discord.Attachment = None):
+    await submit_claim(i, practice_store(i), challenge_id, evidence, image)
+
+
+@practice.command(name="journal", description="Open your simulated month and browse your practice journal")
+async def test_journal(i: discord.Interaction):
+    store = practice_store(i)
+    await i.response.defer(ephemeral=True)
+    year, month = store.current()
+    view = Book(i.user.id, i.user, year, month, store)
+    embed, file = await view.render()
+    await i.followup.send(embed=embed, file=file, view=view, ephemeral=True)
+
+
+@practice.command(name="pending", description="Review outstanding claims in your private test")
+async def test_pending(i: discord.Interaction):
+    view = ListView(i.user.id, queue=True, store=practice_store(i))
+    await i.response.send_message(embed=view.render(i), view=view, ephemeral=True)
+
+
+@practice.command(name="submissions", description="Check your test history and feedback")
+async def test_submissions(i: discord.Interaction):
+    view = ListView(i.user.id, store=practice_store(i))
+    await i.response.send_message(embed=view.render(i), view=view, ephemeral=True)
+
+
+@practice.command(name="end", description="Discard your private practice journal and evidence")
+async def test_end(i: discord.Interaction):
+    require_staff(i)
+    await i.response.defer(ephemeral=True)
+    ended = await sessions.end(i.user.id)
+    await i.followup.send("Practice journal deleted." if ended else "No active test.", ephemeral=True)
 
 
 def main():
