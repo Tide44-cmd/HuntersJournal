@@ -378,9 +378,11 @@ async def check_access(token, server, channels, hunt_role=0):
         await probe.login(token.strip())
         print(f"Logged in as {probe.user} (application {probe.application_id})")
         ok = True
+        visible = {}
         try:
             guild = await probe.fetch_guild(server)
             print(f"GUILD_ID={server} • {guild.name}")
+            visible = {c.id:c for c in await guild.fetch_channels() if isinstance(c, discord.TextChannel)}
             if hunt_role:
                 role = guild.get_role(hunt_role)
                 if role is None:
@@ -389,9 +391,9 @@ async def check_access(token, server, channels, hunt_role=0):
                 else:
                     print(f"Hunt notifications for @{role.name} • Role mentionable = {role.mentionable}")
                     target = channels["HUNT_PING_CHANNEL_ID"]
-                    channel = next((c for c in await guild.fetch_channels() if c.id == target), None)
+                    channel = visible.get(target)
                     if channel is None:
-                        print("The notification channel is missing from this server.")
+                        print("The notification channel isn't visible here. Check the server, channel ID and overrides.")
                         ok = False
                     else:
                         member = await guild.fetch_member(probe.user.id)
@@ -410,11 +412,18 @@ async def check_access(token, server, channels, hunt_role=0):
         except (discord.Forbidden, discord.NotFound) as exc:
             print(f"GUILD_ID={server} • Cannot read this server or its commands (Discord {exc.code}).")
             ok = False
-        for setting, cid in channels.items():
+        for cid in dict.fromkeys(channels.values()):
+            keys = [key for key, value in channels.items() if value == cid]
+            setting = " / ".join(keys)
             try:
                 channel = await probe.fetch_channel(cid)
             except (discord.Forbidden, discord.NotFound) as exc:
-                print(f"{setting}={cid} • Check channel ID and View Channel (Discord {exc.code}).")
+                print(f"{setting}={cid} • Copy the channel ID from this server and allow View Channel "
+                      f"for the bot in channel permissions (Discord {exc.code}).")
+                expected = "hunt-verification" if "REVIEW_CHANNEL_ID" in keys else "monthly-hunts"
+                for candidate in visible.values():
+                    if candidate.name == expected and candidate.id != cid:
+                        print(f"Found #{expected} here with ID {candidate.id}. Verify it before editing .env.")
                 ok = False
                 continue
             if not isinstance(channel, discord.TextChannel):

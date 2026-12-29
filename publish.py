@@ -42,13 +42,13 @@ def upload(repo, token, raw):
         with urlopen(Request(url,headers=headers), timeout=20) as response:
             current = json.load(response)
         if base64.b64decode(current["content"]) == raw:
-            return
+            return False
         body["sha"] = current["sha"]
     except HTTPError as exc:
         if exc.code != 404:
             raise
     with urlopen(Request(url,headers=headers,data=json.dumps(body).encode(),method="PUT"),timeout=20):
-        pass
+        return True
 
 
 def publish(db, online=True):
@@ -62,4 +62,4 @@ def publish(db, online=True):
     if online and (repo or token):
         if not repo or not token:
             raise ValueError("Set both PAGES_REPO and PAGES_TOKEN, or neither.")
-        upload(repo,token,raw)
+        return upload(repo,token,raw)

@@ -1,6 +1,7 @@
 """Local staff controls. No Discord login required."""
 import argparse
 import os
+from urllib.error import HTTPError, URLError
 from dotenv import load_dotenv, set_key
 from database import ROOT, Journal, bank
 from publish import publish
@@ -16,6 +17,7 @@ def main():
     sign.add_argument("year",type=int)
     sign.add_argument("csv")
     sub.add_parser("export")
+    sub.add_parser("publish", help="Sync the public journal to the configured Pages repository now")
     sub.add_parser("status")
     sub.add_parser("haven-pings", help="Enable the Haven role on live #monthly-hunts updates")
     legacy = sub.add_parser("prologue", help="Preview 2026 totals or apply verified changes")
@@ -54,6 +56,18 @@ def main():
     elif args.action == "export":
         publish(db, online=False)
         print("Wrote web/data.json locally.")
+    elif args.action == "publish":
+        repo = os.getenv("PAGES_REPO")
+        if not repo or not os.getenv("PAGES_TOKEN"):
+            raise SystemExit("Set PAGES_REPO and PAGES_TOKEN in .env before publishing.")
+        try:
+            changed = publish(db)
+        except HTTPError as exc:
+            raise SystemExit(f"GitHub HTTP {exc.code}. Check the repository, token expiry and Contents write access.") from None
+        except (ValueError, URLError, TimeoutError) as exc:
+            raise SystemExit(f"Could not publish the journal. {exc}") from None
+        print(f"{repo}/data.json", "updated. Allow time for Pages to deploy." if changed else
+              "already matches the public journal. No commit needed.")
     else:
         print("Signed years",db.years(),"• Pending reviews",len(db.pending()))
 

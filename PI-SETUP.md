@@ -152,6 +152,37 @@ sudo systemctl status discordhuntersjournal --no-pager
 
 Keep a private backup off the device too. Pulling code does not sign off a new bank. Re-run sign-off only for approved changes to future hunts. Released challenges remain frozen.
 
+## Connect the Pi to GitHub Pages
+
+The [Haven website](https://tide44-cmd.github.io/HuntersJournal-Web/) uses the separate HuntersJournal-Web repository. In its [Pages settings](https://github.com/Tide44-cmd/HuntersJournal-Web/settings/pages), the source should be **Deploy from a branch**, branch **gh-pages**, folder **/ (root)**. Keep gh-pages as the default branch too. The bot updates data.json on the default branch.
+
+1. Open [GitHub's fine-grained token form](https://github.com/settings/personal-access-tokens/new). Name the token `HuntersJournal Pi`, choose your account as resource owner and pick an expiry date.
+2. Under **Only select repositories**, select **HuntersJournal-Web** alone. Set **Repository permissions → Contents → Read and write**. Leave other permissions at their defaults. Generate the token and copy it privately. [GitHub token instructions](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) and [Contents permissions](https://docs.github.com/en/rest/repos/contents#create-or-update-file-contents)
+3. SSH to the Pi and open the existing configuration.
+
+```bash
+ssh yourname@raspberrypi.local
+cd ~/HuntersJournal
+source .venv/bin/activate
+git pull --ff-only origin master
+python -m pip install --only-binary=pillow -r requirements.txt
+chmod 600 .env
+nano .env
+```
+
+4. Edit the existing lines below. Replace the placeholder with the token and leave DISCORD_TOKEN intact. Save with Ctrl+O, Enter and Ctrl+X. Keep the token off GitHub and out of chat.
+
+```dotenv
+PAGES_REPO=Tide44-cmd/HuntersJournal-Web
+PAGES_TOKEN=replace_with_your_fine_grained_token
+```
+
+5. Run `python manage.py status` and `python manage.py publish`. Publishing syncs the public snapshot immediately. It includes opted-in names, earned badges and Prologue totals. No change means no commit and does not prove write access. Check [site deployments](https://github.com/Tide44-cmd/HuntersJournal-Web/actions) after a real change. `python manage.py export` only writes a local copy.
+6. Run `python bot.py --check-access`. If the server and role are readable but both channels return 50001, verify each channel ID directly in that server. Check channel and category permission overrides. Give the Journal bot View Channel, Send Messages, Embed Links, Attach Files and Read Message History in both. Keep @everyone denied View Channel in the verification channel. If you change ANNOUNCE_CHANNEL_ID, update HUNT_PING_CHANNEL_ID to match.
+7. Restart the existing service with `sudo systemctl restart discordhuntersjournal` or start a single foreground bot with `python bot.py`. Check the logs with `sudo journalctl -u discordhuntersjournal -n 40 --no-pager`. The bot checks every five minutes. Refresh the site after GitHub finishes deploying.
+
+An empty feed displays a cover. When staff approve the 2027 bank, run `python manage.py sign-off 2027 challenges-2027.csv` once. Future months remain sealed until their release dates. Practice sessions stay private. Once public sharing is wanted, each hunter can use `/sharing public:True`. Withdrawing public sharing removes that hunter from later snapshots. Earlier commits can remain accessible.
+
 ## Import the First Hunters
 
 Fill a private copy of the supplied First Hunters workbook. In Discord, enable Developer Mode and right-click each member to copy their **User ID**. Paste it as text into column A, keeping every digit. Column B is an optional private reminder. Fill C–L with whole hunt counts from January through October 2026. Use 0 for a confirmed zero. A blank leaves any saved count untouched. M–O calculate the workbook totals, active months and months entered. Use one row per person. A positive total unlocks the Prologue.

@@ -191,7 +191,8 @@ async function start() {
   try {
     data = window.previewData || await (await fetch('data.json',{cache:'no-store'})).json();
     if (!Object.keys(data.years).length && !data.hunters.some(h=>h.prologue)) {
-      $('status').textContent = 'The next journal is being prepared.';
+      $('status').hidden = $('year').hidden = document.querySelector('nav').hidden = true;
+      $('cover').hidden = false;
       return;
     }
     $('journal').hidden = $('community').hidden = false;

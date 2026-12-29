@@ -1,3 +1,4 @@
+import base64
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 import json
@@ -11,7 +12,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import bot
 from cards import art, card, _encoded
 from database import Journal, ROOT, UTC, medal
-from publish import snapshot
+from publish import snapshot, upload
 
 CSV = ROOT / "challenges-2027.csv"
 
@@ -27,6 +28,25 @@ class Fixture:
 
 
 class Tests(Fixture, unittest.TestCase):
+    def test_publish_updates_only_changed_data(self):
+        raw = b'{"years":{},"hunters":[]}'
+        def response(content):
+            r = Mock()
+            r.__enter__ = Mock(return_value=r)
+            r.__exit__ = Mock(return_value=False)
+            r.read.return_value = json.dumps(dict(sha="initial", content=base64.b64encode(content).decode()))
+            return r
+        with patch("publish.urlopen", side_effect=[response(raw),response(b"{}"),response(raw)]) as api:
+            self.assertFalse(upload("example/site","dummy",raw))
+            self.assertEqual(api.call_count,1)
+            self.assertTrue(upload("example/site","dummy",raw))
+            request = api.call_args.args[0]
+            self.assertEqual(request.method,"PUT")
+            self.assertEqual(request.full_url,"https://api.github.com/repos/example/site/contents/data.json")
+            sent = json.loads(request.data)
+            self.assertEqual(sent["sha"],"initial")
+            self.assertEqual(base64.b64decode(sent["content"]),raw)
+
     def test_years(self):
         self.db.sign_off(2028,CSV)
         self.assertEqual(self.db.default_year(),2027)
@@ -39,26 +59,52 @@ class Tests(Fixture, unittest.TestCase):
         self.assertEqual(self.db.page(10,2028)[1][0]["id"],121)
         self.assertEqual(len(self.db.page(10,2027)[12]),10)
 
+    def test_empty_install_first_sign_off(self):
+        fresh = Journal(Path(self.tmp.name)/"new.db")
+        fresh.init()
+        fresh.init()
+        with fresh.connect() as con:
+            self.assertEqual(con.execute("SELECT COUNT(*) FROM hunts").fetchone()[0],0)
+        for _ in range(2):
+            fresh.sign_off(2027,CSV)
+            with fresh.connect() as con:
+                ids = [r[0] for r in con.execute("SELECT id FROM challenges WHERE year=2027 ORDER BY id")]
+                self.assertEqual(ids,list(range(1,121)))
+
     def test_legacy_upgrade(self):
-        path = ROOT / 'hunters_haven.db'
-        if not path.exists():
-            self.skipTest("Existing installation unavailable")
-        with sqlite3.connect(path.as_uri()+"?mode=ro",uri=True) as src, sqlite3.connect(Path(self.tmp.name)/"copy.db") as dest:
-            src.backup(dest)
-            before = dest.execute("SELECT * FROM members").fetchall()
-            ids = dest.execute("SELECT id FROM hunts ORDER BY id").fetchall()
-        src.close()
-        dest.close()
-        copy = Journal(Path(self.tmp.name)/"copy.db")
-        copy.init()
-        copy.init()
-        with copy.connect() as db:
-            self.assertEqual(before,[tuple(r) for r in db.execute("SELECT * FROM members")])
-            self.assertEqual(ids,[tuple(r) for r in db.execute("SELECT id FROM hunts ORDER BY id")])
-        if not copy.years() and not copy.pending():
-            copy.sign_off(2027,CSV)
-            with copy.connect() as db:
-                self.assertEqual(ids,[tuple(r) for r in db.execute("SELECT id FROM hunts ORDER BY id")])
+        # Exercise the legacy shape on every machine, even before the bot's first run.
+        path = Path(self.tmp.name)/"legacy.db"
+        con = sqlite3.connect(path)
+        try:
+            con.executescript("""
+                CREATE TABLE members(discord_id INTEGER PRIMARY KEY, joined_date TEXT);
+                CREATE TABLE months(id INTEGER PRIMARY KEY, year INTEGER, month_number INTEGER,
+                                    name TEXT, UNIQUE(year, month_number));
+                CREATE TABLE hunts(id INTEGER PRIMARY KEY, month_id INTEGER, hunt_number INTEGER,
+                                   name TEXT, description TEXT, icon TEXT, UNIQUE(month_id,hunt_number));
+                CREATE TABLE hunt_completions(id INTEGER PRIMARY KEY, discord_id INTEGER, hunt_id INTEGER,
+                    status TEXT, submitted_at TEXT, approved_at TEXT, approved_by INTEGER, proof_url TEXT);
+                INSERT INTO members VALUES(42,'2026-01-01');
+                INSERT INTO months VALUES(5,2027,1,'January');
+                INSERT INTO hunts VALUES(701,5,1,'Placeholder','','');
+                INSERT INTO months VALUES(6,2026,1,'January');
+                INSERT INTO hunts VALUES(702,6,1,'Former hunt','','');
+                INSERT INTO hunt_completions VALUES(123,42,702,'approved','2026-01-10','2026-01-11',10,'proof');
+            """)
+        finally:
+            con.close()
+        legacy = Journal(path)
+        legacy.init()
+        legacy.init()
+        legacy.sign_off(2027,CSV)
+        with legacy.connect() as con:
+            self.assertEqual([tuple(r) for r in con.execute("SELECT * FROM members")],[(42,'2026-01-01')])
+            self.assertEqual([tuple(r) for r in con.execute(
+                "SELECT legacy_id,discord_id,hunt_id,status FROM submissions")],[(123,42,702,"approved")])
+            self.assertEqual(con.execute("SELECT count(*) FROM challenges WHERE year=2027").fetchone()[0],120)
+            self.assertEqual(con.execute(
+                "SELECT id FROM challenges WHERE year=2027 AND month=1 AND slot=1").fetchone()[0],701)
+            self.assertEqual(con.execute("SELECT name FROM hunts WHERE id=702").fetchone()[0],"Former hunt")
 
     def test_approval(self):
         for h in range(1,11):
@@ -257,7 +303,7 @@ class DiscordTests(Fixture, unittest.IsolatedAsyncioTestCase):
             start.assert_not_called()
 
     async def test_access_probe_is_read_only(self):
-        guild = SimpleNamespace(id=101, name="Haven")
+        guild = SimpleNamespace(id=101, name="Haven", fetch_channels=AsyncMock(return_value=[]))
         channel = Mock(spec=bot.discord.TextChannel)
         channel.guild = guild
         with (patch.object(bot.discord, "Client") as client,
@@ -269,6 +315,16 @@ class DiscordTests(Fixture, unittest.IsolatedAsyncioTestCase):
             tree.return_value.fetch_commands = AsyncMock()
             self.assertTrue(await bot.check_access("test-secret",101,{"ANNOUNCE_CHANNEL_ID":102}))
             tree.return_value.fetch_commands.assert_awaited_once_with(guild=guild)
+            channel.name = "monthly-hunts"
+            channel.id = 102
+            guild.fetch_channels.return_value = [channel]
+            probe.fetch_channel.side_effect = bot.discord.Forbidden(
+                SimpleNamespace(status=403,reason="Forbidden"), {"code":50001,"message":"Missing Access"})
+            self.assertFalse(await bot.check_access("test-secret",101,
+                             {"ANNOUNCE_CHANNEL_ID":222,"HUNT_PING_CHANNEL_ID":222}))
+            self.assertEqual(probe.fetch_channel.await_count,2)
+            self.assertIn("Found #monthly-hunts here with ID 102",str(output.call_args_list))
+            probe.fetch_channel.side_effect = None
             probe.fetch_guild.side_effect = bot.discord.Forbidden(
                 SimpleNamespace(status=403,reason="Forbidden"), {"code":50001,"message":"Missing Access"})
             self.assertFalse(await bot.check_access("test-secret",111,{"ANNOUNCE_CHANNEL_ID":102}))

@@ -77,6 +77,8 @@ First sign-off replaces the old unsigned placeholders, preserving IDs and existi
 
 ## Optional GitHub Pages companion
 
+[The Haven website](https://tide44-cmd.github.io/HuntersJournal-Web/) publishes from the root of the [gh-pages branch](https://github.com/Tide44-cmd/HuntersJournal-Web/tree/gh-pages). Follow [Connect the Pi to GitHub Pages](PI-SETUP.md#connect-the-pi-to-github-pages) to link this bot. The cover remains visible until a signed journal or shared Prologue is available.
+
 The public site serves static files. No connection to the Pi, open ports or browser credentials are needed. The bot writes `web/data.json` every five minutes when changed. Run `python manage.py export` for a local refresh. To test locally run `python -m http.server 8000 --bind 127.0.0.1 --directory web` and open [the local site](http://127.0.0.1:8000).
 
 1. Run `python deploy/package.py` and extract HuntersJournal-Pages.zip, which includes an empty data.json for first launch, or use your local web export. Use a separate, dedicated Pages repository. Put only the **contents of web/** at its root, including badges and the icon licence. Initialise its default branch and select that branch and root in [Pages settings](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site).
@@ -96,4 +98,4 @@ python -m unittest discover -s tests -v
 python preview.py
 ```
 
-Tests use isolated databases. The legacy test reads a copy of the local installation when available. The preview uses fictional members and the draft CSV. See [Pi setup](PI-SETUP.md) for smoke testing, service logs and backups.
+Tests use isolated databases with separate fixtures for fresh installs and legacy upgrades. The preview uses fictional members and the draft CSV. See [Pi setup](PI-SETUP.md) for smoke testing, service logs and backups.
