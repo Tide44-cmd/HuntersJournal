@@ -35,20 +35,26 @@ Set [optional role pings](PI-SETUP.md#optional-monthly-role-pings) for monthly r
 
 | Command | Who | What it does |
 |---|---|---|
-| `/journal [user] [year]` | Everyone | Browse a hunter’s annual overview and monthly pages. Future months stay locked. |
-| `/prologue [user]` | Everyone | Open a First Hunter's parchment and download the commemorative stag badge. |
+| `/journal [user] [year] [private]` | Everyone | Show your journal in #monthly-hunts. Use `private:True` to browse privately. |
+| `/prologue [user] [private]` | Everyone | Show your First Hunter parchment in #monthly-hunts. Use `private:True` for a private copy. |
 | `/challenges` | Everyone | Show the ten current challenges, IDs and your deadline. |
 | `/validate challenge_id [evidence] [image]` | Everyone | Submit at least one kind of proof. |
-| `/submissions` | Everyone | Check your pending and past decisions privately. |
+| `/submissions [user]` | Everyone | See your own feedback. In #hunt-verification staff can share any hunter’s history with the team. |
 | `/timezone name` | Everyone | Set an IANA timezone, e.g. America/Chicago. |
 | `/sharing public` | Everyone | Opt in or out of public web journals. Default is off. |
 | `/journalstats [year]` | Everyone | Show community totals and top hunts. Public only in #monthly-hunts, private elsewhere. |
 | `/pending` | Staff | Browse pending submissions, oldest first. |
-| `/verify user challenge_id` | Staff | Open one pending claim with the same decision buttons. |
+| `/verify user challenge_id` | Staff | Link to the team’s evidence post in #hunt-verification or open a private review elsewhere. |
 | `/test start [month]` | Staff | Start a fresh private simulation on the 15th of a 2027 month. Defaults to January. |
 | `/test validate challenge_id [evidence] [image]` | Staff | Submit practice evidence and review your own claim privately. |
 | `/test pending` · `/test submissions` | Staff | Reopen a practice review or read the results. |
 | `/test journal` · `/test end` | Staff | View your simulated progress or delete your test journal. |
+
+### Who can see Discord replies
+
+- **#monthly-hunts** shows your own journal and Prologue to the channel. Only you can change the displayed page. A shared chapter shows approved hunts and a count. Looking up another hunter here gives you a private copy. Sharing a Discord post leaves your website preference unchanged.
+- **#hunt-verification** shares staff journal lookups, the pending queue, review links and submission histories with the team. Staff can refresh or page through shared lists. Use `/submissions user:@Hunter` for approvals, pending claims and feedback, or `/journal user:@Hunter` to view earned badges. A decision replaces the original proof with the hunter, reviewer, hunt and outcome. Keep the channel restricted to staff and the bot.
+- **Elsewhere** journals and review tools reply privately. Evidence receipts, personal deadlines, badge downloads, settings and test sessions stay private in every channel.
 
 **[Practise before launch](PI-SETUP.md#try-the-bot-before-january)** with `/test start`, then `/test validate challenge_id:1 evidence:Practice`. Press **Approve** and check `/test journal`. Practice reads the 2027 CSV into a separate temporary database per staff member, even before live sign-off. It skips channel posts, DMs and public exports. Starting again, ending the session, restarting the bot or leaving it idle for 30 minutes clears practice progress. Commands without the `/test` prefix always use the live journal.
 

@@ -43,6 +43,23 @@ def require_staff(i):
         raise ValueError("Only the events team and server managers can use this action.")
 
 
+def staff_channel(i, store):
+    """Share staff results only in the configured, restricted verification channel."""
+    if (store.practice_owner is not None or not getattr(i, "channel_id", None)
+            or i.channel_id != client.review_id or not staff(i)):
+        return False
+    client.review_channel()  # Recheck @everyone visibility, including on button clicks.
+    return True
+
+
+def share_book(i, member, store, private):
+    if private or store.practice_owner is not None or not getattr(i, "channel_id", None):
+        return False
+    if i.channel_id == client.announce_id:
+        return member.id == i.user.id
+    return staff_channel(i, store)
+
+
 async def error(i, exc):
     exc = getattr(exc, "original", exc)
     if isinstance(exc, ValueError):
@@ -104,12 +121,13 @@ class Prologue(Personal):
         await i.response.send_message(label(self.store)+"First Hunter • Trials of the Hunter, 2026",
                                       file=discord.File(ROOT / "web/first-hunter.png"), ephemeral=True)
 
-    async def send(self, i):
+    async def send(self, i, private=False):
         check_session(i, self.store)
-        await i.response.defer(ephemeral=True, thinking=True)
         counts = await asyncio.to_thread(self.store.prologue, self.member.id)
         if not counts:
             raise ValueError("No 2026 hunts have been recorded for this hunter yet.")
+        shared = share_book(i, self.member, self.store, private)
+        await i.response.defer(ephemeral=not shared, thinking=True)
         text = " • ".join(f"{MONTHS[m][:3]} {n if n is not None else '—'}"
                           for m,n in enumerate(counts,1))
         if None in counts:
@@ -122,13 +140,14 @@ class Prologue(Personal):
         image = await asyncio.to_thread(prologue_card, self.member.display_name, counts)
         embed.set_image(url="attachment://prologue.jpg")
         await i.followup.send(embed=embed, file=discord.File(image,filename="prologue.jpg"),
-                              view=self, ephemeral=True)
+                              view=self, ephemeral=not shared, allowed_mentions=NO_PINGS)
 
 
 class Book(Personal):
-    def __init__(self, owner, member, year, month=0, store=None):
+    def __init__(self, owner, member, year, month=0, store=None, *, shared=False):
         super().__init__(owner, store)
         self.member, self.year, self.month = member, year, month
+        self.shared = shared
         menu = ui.Select(placeholder="Select month", row=2, options=[
             discord.SelectOption(label=MONTHS[m], value=str(m)) for m in range(1,13)])
 
@@ -139,7 +158,7 @@ class Book(Personal):
 
     async def open(self, i, month):
         await i.response.defer()
-        v = Book(self.owner, self.member, self.year, month, self.store)
+        v = Book(self.owner, self.member, self.year, month, self.store, shared=self.shared)
         embed, file = await v.render()
         await i.edit_original_response(embed=embed, attachments=[file], view=v)
 
@@ -166,15 +185,20 @@ class Book(Personal):
             button = ui.Button(label="Prologue", style=discord.ButtonStyle.success, row=3)
 
             async def archive(i):
-                await Prologue(self.owner, self.member, store).send(i)
+                await Prologue(self.owner, self.member, store).send(i, private=not self.shared)
             button.callback = archive
             self.add_item(button)
         pages = await asyncio.to_thread(store.page, self.member.id, y, m)
         if m:
-            tz = await asyncio.to_thread(store.user_zone,self.owner) if pages[m] else None
+            tz = await asyncio.to_thread(store.user_zone,self.owner) if pages[m] and not self.shared else None
             embed = listing(y, m, pages[m], store.deadline(y,m,tz), True, store)
             embed.set_author(name=self.member.display_name)
-            tier = medal(sum(h["earned"] for h in pages[m]))
+            count = sum(h["earned"] for h in pages[m])
+            tier = medal(count)
+            if self.shared and pages[m]:
+                embed.clear_fields()
+                embed.add_field(name=f"✅ {count} of {len(pages[m])} hunts approved",
+                                value="Use /challenges for your personal proof deadline.")
             for hunt in pages[m]:
                 button = ui.Button(label=f"#{hunt['id']}", emoji="✅" if hunt["earned"] else "🔒",
                     style=discord.ButtonStyle.success if hunt["earned"] else discord.ButtonStyle.secondary,
@@ -197,25 +221,41 @@ class Book(Personal):
                 description=f"**{sum(counts)}/120** hunts • **{sum(n>=3 for n in counts)}** medals • "
                             f"**{counts.count(10)}** gold months\nSelect a month to see the hunts.  🥉 3   🥈 7   🥇 10", color=GREEN)
         embed.set_image(url="attachment://journal.jpg")
+        if self.shared:
+            embed.set_footer(text="Only the person who opened this journal can turn its pages.")
         data = await asyncio.to_thread(card, y, pages, m)
         return embed, discord.File(data, filename="journal.jpg")
 
 
 class ListView(Personal):
-    def __init__(self, owner, queue=False, page=0, store=None):
+    def __init__(self, owner, queue=False, page=0, store=None, *, shared=False, target=None):
         super().__init__(owner, store)
         self.queue, self.page = queue, page
+        self.shared = shared
+        self.target = target if target is not None else owner
+
+    async def interaction_check(self, i):
+        if not self.shared:
+            return await super().interaction_check(i)
+        if not staff_channel(i, self.store):
+            raise ValueError("Only staff can browse this list in the verification channel.")
+        return True
 
     def render(self, i):
-        if self.queue:
+        if self.queue or self.shared:
             require_staff(i)
-        rows = self.store.pending() if self.queue else self.store.history(self.owner)
+        if self.shared and not staff_channel(i, self.store):
+            raise ValueError("Open this list in the verification channel.")
+        rows = self.store.pending() if self.queue else self.store.history(self.target)
         pages = max(1, (len(rows)+4)//5)
         self.page = min(self.page, pages-1)
         self.prev.disabled = self.page == 0
         self.next.disabled = self.page >= pages-1
-        title = "Awaiting review" if self.queue else "Your submissions"
+        title = "Awaiting review" if self.queue else ("Submission history" if self.shared else "Your submissions")
         embed = discord.Embed(title=f"{label(self.store)}{title} • {len(rows)}", color=GREEN)
+        if self.shared and not self.queue:
+            approved = sum(r["status"] == "approved" for r in rows)
+            embed.description = f"<@{self.target}> • **{approved} approved**"
         embed.set_footer(text=f"Page {self.page+1} / {pages}")
         for r in rows[self.page*5:self.page*5+5]:
             if self.queue:
@@ -229,16 +269,21 @@ class ListView(Personal):
                 self.add_item(button)
             else:
                 value = f"{r['status'].title()} • <t:{r['submitted']}:d>\n{r['reason'] or ''}"
+                if self.shared and r["reviewer"]:
+                    value += f"\nReviewed by <@{r['reviewer']}>"
                 if r["status"] == "more proof":
                     if self.store.practice_owner is not None:
                         value += "\nResubmit with /test validate."
+                    elif self.shared:
+                        value += f"\nExtension until <t:{r['decided']+72*3600}:f>."
                     else:
                         value += f"\nResubmit with /validate. Extension until <t:{r['decided']+72*3600}:f>."
             embed.add_field(name=f"{r['id']}  •  #{r['hunt_id']}  {r['name']}", value=value, inline=False)
         return embed
 
     async def move(self, i, delta):
-        view = ListView(self.owner, self.queue, self.page+delta, self.store)
+        view = ListView(self.owner, self.queue, self.page+delta, self.store,
+                        shared=self.shared, target=self.target)
         await i.response.edit_message(embed=view.render(i), view=view)
 
     @ui.button(label="Previous", row=1)
@@ -272,7 +317,16 @@ def proof(r, store=None):
 
 async def show_review(i, sid, store):
     check_session(i, store)
-    await i.response.defer(ephemeral=True)
+    shared = staff_channel(i, store)
+    await i.response.defer(ephemeral=not shared, thinking=True)
+    if shared:
+        # The queue and manual reviews use one copy of the evidence.
+        msg = await client.post_review(sid)
+        if msg is None:
+            raise ValueError("That submission was already reviewed.")
+        await i.followup.send(f"[Open submission {sid} and review the proof]({msg.jump_url})",
+                              ephemeral=False, allowed_mentions=NO_PINGS)
+        return
     r = await asyncio.to_thread(store.get, sid)
     if r["status"] != "pending":
         raise ValueError("That submission was already reviewed.")
@@ -282,9 +336,13 @@ async def show_review(i, sid, store):
 async def resolve(i, sid, decision, store, reason=""):
     require_staff(i)
     check_session(i, store)
-    await i.response.defer(ephemeral=True, thinking=True)
-    r = await asyncio.to_thread(store.get, sid)
-    await asyncio.to_thread(store.decide, sid, i.user.id, decision, reason)
+    shared = staff_channel(i, store)
+    await i.response.defer(ephemeral=not shared, thinking=not shared)
+    # A private review can finish while the queue is posting its screenshot.
+    # Wait for the saved message ID so the decision can remove that attachment.
+    async with client.review_lock:
+        await asyncio.to_thread(store.decide, sid, i.user.id, decision, reason)
+        r = await asyncio.to_thread(store.get, sid)
     note = f"#{r['hunt_id']} {r['name']} • **{decision}**"
     if reason:
         note += "\n" + reason
@@ -301,19 +359,27 @@ async def resolve(i, sid, decision, store, reason=""):
         await i.followup.send(label(store)+note+"\nCheck /test journal or /test submissions.",
                               ephemeral=True, allowed_mentions=NO_PINGS)
         return
+    receipt = f"Submission {sid} • <@{r['discord_id']}> • reviewed by <@{i.user.id}>\n{note}"
+    updated = False
     if r["message_id"]:
         try:
             msg = client.review_channel().get_partial_message(r["message_id"])
-            await msg.edit(content=f"<@{r['discord_id']}> • reviewed by <@{i.user.id}>\n{note}",
+            await msg.edit(content=receipt,
                            view=None, embed=None, attachments=[], allowed_mentions=NO_PINGS)
+            updated = True
         except (discord.HTTPException, ValueError):
             LOG.warning("Could not close review post %s", sid)
+    if shared and not updated:
+        await i.followup.send(receipt, ephemeral=False, allowed_mentions=NO_PINGS)
     result = "Decision saved."
     try:
         member = await client.fetch_user(r["discord_id"])
         await member.send(note, allowed_mentions=NO_PINGS)
     except discord.HTTPException:
         result += " DMs unavailable. The member can check /submissions."
+    else:
+        if shared:
+            return  # The edited verification post is the shared confirmation.
     await i.followup.send(result, ephemeral=True)
 
 
@@ -440,6 +506,10 @@ async def check_access(token, server, channels, hunt_role=0):
 class Haven(discord.Client):
     hunt_role = hunt_channel = 0
 
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.review_lock = asyncio.Lock()
+
     def configure_hunt_pings(self, role, channel):
         if bool(role) != bool(channel):
             raise SystemExit("Set both HUNT_PING_ROLE_ID and HUNT_PING_CHANNEL_ID or leave both blank.")
@@ -492,22 +562,32 @@ class Haven(discord.Client):
     async def on_ready(self):
         LOG.info("Online as %s. Signed journals: %s", self.user, db.years())
 
+    async def post_review(self, sid):
+        async with self.review_lock:
+            ch = self.review_channel()
+            r = await asyncio.to_thread(db.get, sid)
+            if r["status"] != "pending":
+                return None
+            if r["message_id"]:
+                try:
+                    return await ch.fetch_message(r["message_id"])
+                except discord.NotFound:
+                    LOG.info("Reposting deleted proof message for submission %s", sid)
+            msg = await ch.send(f"<@&{self.ping}>" if self.ping else None,
+                allowed_mentions=discord.AllowedMentions(roles=[discord.Object(self.ping)] if self.ping else False,
+                                                        users=False,everyone=False), **proof(r))
+            db.posted(sid,msg.id)
+            return msg
+
     @tasks.loop(seconds=15)
     async def dispatch_queue(self):
         await self.wait_until_ready()
         try:
-            ch = self.review_channel()
             for entry in db.pending(unposted=True)[:10]:
-                r = await asyncio.to_thread(db.get,entry["id"])
-                if r["status"] == "pending":
-                    try:
-                        msg = await ch.send(f"<@&{self.ping}>" if self.ping else None,
-                            allowed_mentions=discord.AllowedMentions(roles=[discord.Object(self.ping)] if self.ping else False,
-                                                                    users=False,everyone=False), **proof(r))
-                    except discord.HTTPException:
-                        LOG.exception("Cannot post review %s. Still available in /pending.", r["id"])
-                        continue
-                    db.posted(r["id"],msg.id)
+                try:
+                    await self.post_review(entry["id"])
+                except discord.HTTPException:
+                    LOG.exception("Cannot post review %s. Still available in /pending.", entry["id"])
         except Exception:
             LOG.exception("Review posting failed. Retrying shortly.")
 
@@ -555,24 +635,28 @@ tree = GuildCommands(client)
 tree.error(error)
 
 
-@tree.command(description="Open your journal or another hunter’s journal")
-async def journal(i: discord.Interaction, user: discord.Member = None, year: int = None):
-    if not year and not db.years() and db.prologue((user or i.user).id):
-        return await Prologue(i.user.id, user or i.user, db).send(i)
-    await i.response.defer(ephemeral=True)
+@tree.command(description="Show your journal in #monthly-hunts or browse another hunter’s journal")
+@app.describe(private="Only show this journal to you, including in #monthly-hunts")
+async def journal(i: discord.Interaction, user: discord.Member = None, year: int = None, private: bool = False):
+    member = user or i.user
+    if not year and not db.years() and db.prologue(member.id):
+        return await Prologue(i.user.id, member, db).send(i, private=private)
     year = year or db.default_year()
     if year not in db.years():
         raise ValueError("Available years • " + ", ".join(map(str,db.years())))
+    shared = share_book(i, member, db, private)
+    await i.response.defer(ephemeral=not shared)
     if not user or user.id == i.user.id:
         db.register(i.user.id, year, i.user.display_name)
-    v = Book(i.user.id,user or i.user,year)
+    v = Book(i.user.id, member, year, shared=shared)
     embed, file = await v.render()
-    await i.followup.send(embed=embed,file=file,view=v,ephemeral=True)
+    await i.followup.send(embed=embed,file=file,view=v,ephemeral=not shared,allowed_mentions=NO_PINGS)
 
 
-@tree.command(description="Open a First Hunter’s January–October 2026 archive")
-async def prologue(i: discord.Interaction, user: discord.Member = None):
-    await Prologue(i.user.id, user or i.user, db).send(i)
+@tree.command(description="Show your Prologue in #monthly-hunts or browse another First Hunter’s archive")
+@app.describe(private="Only show this Prologue to you, including in #monthly-hunts")
+async def prologue(i: discord.Interaction, user: discord.Member = None, private: bool = False):
+    await Prologue(i.user.id, user or i.user, db).send(i, private=private)
 
 
 @tree.command(description="See the current hunts and your evidence deadline")
@@ -621,16 +705,22 @@ async def submit_claim(i, store, challenge_id, evidence, image):
     await i.followup.send(f"Submission {sid} is queued. Track it with /submissions.",ephemeral=True)
 
 
-@tree.command(description="See your submissions and staff feedback")
-async def submissions(i: discord.Interaction):
-    v = ListView(i.user.id)
-    await i.response.send_message(embed=v.render(i),view=v,ephemeral=True)
+@tree.command(description="Check your submissions or share a hunter’s history in staff verification")
+@app.describe(user="Staff in #hunt-verification can select another hunter")
+async def submissions(i: discord.Interaction, user: discord.Member = None):
+    shared = staff_channel(i,db)
+    if user and user.id != i.user.id and not shared:
+        raise ValueError("Only staff in the verification channel can check another hunter’s submissions.")
+    v = ListView(i.user.id, shared=shared, target=(user or i.user).id)
+    await i.response.send_message(embed=v.render(i),view=v,ephemeral=not shared,allowed_mentions=NO_PINGS)
 
 
 @tree.command(description="Staff • browse outstanding proof")
 async def pending(i: discord.Interaction):
-    v = ListView(i.user.id,True)
-    await i.response.send_message(embed=v.render(i),view=v,ephemeral=True)
+    require_staff(i)
+    shared = staff_channel(i,db)
+    v = ListView(i.user.id,True,shared=shared)
+    await i.response.send_message(embed=v.render(i),view=v,ephemeral=not shared,allowed_mentions=NO_PINGS)
 
 
 @tree.command(description="Staff • review one hunter’s submission by challenge ID")

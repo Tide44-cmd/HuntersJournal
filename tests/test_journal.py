@@ -377,6 +377,119 @@ class DiscordTests(Fixture, unittest.IsolatedAsyncioTestCase):
             self.assertFalse(bot.staff(i))
 
 
+class VisibilityTests(Fixture, unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        super().setUp()
+        self.enterContext(patch.object(bot,"db",self.db))
+        for key, value in dict(server=1,roles={42},announce_id=100,review_id=200,ping=0).items():
+            self.enterContext(patch.object(bot.client,key,value,create=True))
+        self.channel = self.enterContext(patch.object(bot.client,"review_channel")).return_value
+        self.channel.send = AsyncMock()
+        self.channel.fetch_message = AsyncMock()
+        self.user = SimpleNamespace(id=10,display_name="Rowan",roles=[])
+        self.reviewer = SimpleNamespace(id=20,display_name="Finch",roles=[SimpleNamespace(id=42)])
+
+    def interaction(self, cid, user=None):
+        return SimpleNamespace(user=user or self.user,guild_id=1,channel_id=cid,
+            permissions=SimpleNamespace(manage_guild=False),response=AsyncMock(),
+            followup=AsyncMock(),edit_original_response=AsyncMock())
+
+    async def test_shared_pages_and_private_opt_out(self):
+        sid = self.db.submit(10,"Rowan",1,"secret")
+        self.db.decide(sid,20,"approved")
+        for channel, caller, target, private, hidden in [
+                (100,self.user,None,False,False), (100,self.user,None,True,True),
+                (100,self.reviewer,self.user,False,True), (300,self.user,None,False,True),
+                (200,self.reviewer,self.user,False,False), (200,self.reviewer,self.user,True,True)]:
+            i = self.interaction(channel,caller)
+            await bot.journal.callback(i,target,private=private)
+            self.assertEqual(i.response.defer.await_args.kwargs["ephemeral"],hidden)
+            result = i.followup.send.await_args.kwargs
+            self.assertEqual(result["ephemeral"],hidden)
+            result["file"].close()
+            if not hidden:
+                view = result["view"]
+                self.assertFalse(await view.interaction_check(self.interaction(channel,SimpleNamespace(id=99))))
+                await view.open(i,1)
+                update = i.edit_original_response.await_args.kwargs
+                self.assertTrue(update["view"].shared)
+                self.assertIn("1 of 10",update["embed"].fields[0].name)
+                self.assertNotIn("secret",str(update["embed"].to_dict()))
+                update["attachments"][0].close()
+
+    async def test_shared_prologue_and_private_button(self):
+        with self.db.connect(True) as con:
+            con.execute("INSERT INTO prologue VALUES(10,1,4)")
+        for private in (True,False):
+            i = self.interaction(100)
+            await bot.prologue.callback(i,private=private)
+            self.assertEqual(i.response.defer.await_args.kwargs["ephemeral"],private)
+            i.followup.send.await_args.kwargs["file"].close()
+            await bot.journal.callback(i,private=private)
+            book = i.followup.send.await_args.kwargs
+            book["file"].close()
+            await next(b for b in book["view"].children if getattr(b,"label","")=="Prologue").callback(i)
+            self.assertEqual(i.followup.send.await_args.kwargs["ephemeral"],private)
+            i.followup.send.await_args.kwargs["file"].close()
+
+    async def test_staff_share_history_only_in_verification(self):
+        for n in range(1,7):
+            sid = self.db.submit(10,"Rowan",n,"private proof")
+            self.db.decide(sid,20,"approved")
+        for cid, user in [(100,self.reviewer),(200,self.user),(300,self.reviewer)]:
+            i = self.interaction(cid,user)
+            other = self.user if user == self.reviewer else self.reviewer
+            with self.assertRaises(ValueError):
+                await bot.submissions.callback(i,other)
+            await bot.submissions.callback(i)
+            self.assertTrue(i.response.send_message.await_args.kwargs["ephemeral"])
+        i = self.interaction(200,self.reviewer)
+        await bot.submissions.callback(i,self.user)
+        result = i.response.send_message.await_args.kwargs
+        self.assertFalse(result["ephemeral"])
+        self.assertIn("6 approved",result["embed"].description)
+        self.assertIn("<@20>",result["embed"].fields[0].value)
+        self.assertNotIn("private proof",str(result["embed"].to_dict()))
+        view = result["view"]
+        other = self.interaction(200,SimpleNamespace(id=21,roles=self.reviewer.roles))
+        self.assertTrue(await view.interaction_check(other))
+        await view.move(other,1)
+        self.assertEqual(other.response.edit_message.await_args.kwargs["view"].target,10)
+        with self.assertRaises(ValueError):
+            await view.interaction_check(self.interaction(200))
+
+    async def test_one_staff_review_and_shared_decision(self):
+        i = self.interaction(200,self.reviewer)
+        msg = SimpleNamespace(id=444,jump_url="https://discord.com/channels/1/200/444",edit=AsyncMock())
+        self.channel.send.return_value = self.channel.fetch_message.return_value = msg
+        self.channel.get_partial_message.return_value = msg
+        await bot.validate.callback(self.interaction(100),1,"private proof")
+        await bot.pending.callback(i)
+        self.assertFalse(i.response.send_message.await_args.kwargs["ephemeral"])
+        await bot.verify.callback(i,self.user,1)
+        await bot.verify.callback(i,self.user,1)
+        self.channel.send.assert_awaited_once()
+        self.assertFalse(i.followup.send.await_args.kwargs["ephemeral"])
+        self.assertIn(msg.jump_url,i.followup.send.await_args.args[0])
+        with patch.object(bot.client,"fetch_user",AsyncMock()):
+            await bot.resolve(i,1,"approved",self.db)
+        edited = msg.edit.await_args.kwargs
+        self.assertIn("approved",edited["content"])
+        self.assertIn("<@10>",edited["content"])
+        self.assertNotIn("private proof",edited["content"])
+        self.assertEqual(edited["attachments"],[])
+        self.assertIsNone(edited["view"])
+
+    async def test_private_review_elsewhere(self):
+        i = self.interaction(100,self.reviewer)
+        self.db.submit(10,"Rowan",1,"proof")
+        await bot.pending.callback(i)
+        self.assertTrue(i.response.send_message.await_args.kwargs["ephemeral"])
+        await bot.verify.callback(i,self.user,1)
+        self.assertTrue(i.followup.send.await_args.kwargs["ephemeral"])
+        self.channel.send.assert_not_called()
+
+
 class PracticeTests(Fixture, unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         super().setUp()

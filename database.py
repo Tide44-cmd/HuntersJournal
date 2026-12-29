@@ -223,7 +223,7 @@ class Journal:
 
     def history(self, uid):
         with self.connect() as db:
-            return [dict(r) for r in db.execute("""SELECT s.id,hunt_id,status,submitted,reason,decided,c.name
+            return [dict(r) for r in db.execute("""SELECT s.id,hunt_id,status,submitted,reason,decided,reviewer,c.name
                 FROM submissions s JOIN challenges c ON c.id=s.hunt_id WHERE discord_id=? ORDER BY s.id DESC""", (uid,))]
 
     def decide(self, sid, reviewer, decision, reason=""):
