@@ -8,7 +8,7 @@ In the [Discord Developer Portal](https://discord.com/developers/applications) c
 
 - Give the bot View Channel, Send Messages, Embed Links, Attach Files and Read Message History in #monthly-hunts and #hunt-verification.
 - Hide #hunt-verification from @everyone and allow only the bot and trusted staff. Check other role overrides.
-- Deny the bot Send Messages in Announcements. The bot only sends scheduled posts to the channel selected by ANNOUNCE_CHANNEL_ID. Use the #monthly-hunts ID here. The name of the setting does not refer to the Announcements channel.
+- Deny the bot Send Messages in Announcements. Use #monthly-hunts for ANNOUNCE_CHANNEL_ID. Optionally give the bot View Channel and Send Messages in a dedicated hunt notification channel.
 - Enable Developer Mode under Advanced in Discord, then right-click your server and copy the server ID. Copy the two channel IDs and the Moderator and Admin role IDs.
 - Stop any older instance of the Journal before starting the new one.
 
@@ -58,13 +58,36 @@ Set DISCORD_TOKEN and GUILD_ID. Set ANNOUNCE_CHANNEL_ID to #monthly-hunts and RE
 
 Defaults are Europe/London time, a 12-hour proof grace period and a reminder 48 hours before month end. Save with Ctrl+O, Enter, Ctrl+X. Keep .env and the database on the Pi. Never commit them.
 
+### Optional monthly role pings
+
+Add these two lines to your existing .env with `nano .env`. Fill in both numeric IDs when ready. Leaving both blank keeps member pings off.
+
+```dotenv
+HUNT_PING_ROLE_ID=
+HUNT_PING_CHANNEL_ID=
+```
+
+Use a separate member role. Keep it out of STAFF_ROLE_IDS and PING_ROLE_ID, which are for reviewers. Give members access to the new channel and #monthly-hunts. [Discord requires](https://docs.discord.com/developers/resources/message) a mentionable role or permission for the bot to mention all roles in that channel. If needed, scope that permission to the bot in the new channel alone.
+
+When a month opens or its deadline reminder goes out, #monthly-hunts gets the full post. The notification channel gets a role mention and a link. If the two channel IDs match, the bot mentions the role on the full post once. Test sessions never send notifications. Failed optional pings are logged and the full post is never repeated for them.
+
 ## 4. Check the challenge bank and test
 
 ```bash
+python bot.py --check-access
 python manage.py check challenges-2027.csv
 python -m unittest discover -s tests -v
 python benchmark.py
 ```
+
+The access check logs in, reads the server, slash commands and configured channels, then exits. It never posts, syncs commands or starts the scheduler. Read access alone cannot verify sending messages or notifying roles.
+
+### If Discord reports 403 Missing Access (50001) during command sync
+
+1. Compare the application ID from the check with the Journal app under General Information in the [Developer Portal](https://discord.com/developers/applications). If it belongs to another bot, correct DISCORD_TOKEN privately on the Pi.
+2. In Discord, enable Developer Mode under User Settings → Advanced. Right-click the **server icon**, choose **Copy Server ID**, and compare it with GUILD_ID in `nano .env`. The channel IDs and role IDs are separate. Each accessible channel should report that same server ID.
+3. Check the app's Installation page. Enable Guild Install and select the bot and applications.commands scopes for Guild Install. Save and use the application's install link to **Add to Server** for the intended server. An installation on a personal account alone is insufficient. [Discord installation guide](https://docs.discord.com/developers/quick-start/getting-started) · [Command authorization](https://docs.discord.com/developers/interactions/application-commands)
+4. Run `python bot.py --check-access` again. If a channel fails, check its ID and the bot's View Channel permission. When the checks pass, run `python bot.py` to register commands.
 
 The benchmark measures renders using example progress. It excludes Discord upload time. The bot creates a fresh database if none exists. To migrate an existing installation, restore your private SQLite backup to ~/HuntersJournal/hunters_haven.db before signing off or starting the bot.
 

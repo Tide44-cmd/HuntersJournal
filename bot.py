@@ -1,4 +1,5 @@
 """Discord gateway bot for one Haven server. Importing this file never logs in."""
+import argparse
 import asyncio
 from io import BytesIO
 import logging
@@ -322,7 +323,75 @@ class GuildCommands(app.CommandTree):
         return True
 
 
+class GuildAccessError(Exception):
+    """The logged-in application cannot register commands in the configured server."""
+
+
+def access_hint(bot, server):
+    return (f"Discord 50001 • {bot.user} (application {bot.application_id}) cannot access "
+            f"commands for GUILD_ID={server}. Check the server ID and install this application "
+            "on that server with Guild Install, bot and applications.commands. "
+            "Run python bot.py --check-access to check the configured IDs.")
+
+
+async def check_access(token, server, channels, hunt_role=0):
+    # A plain Client never runs Haven.setup_hook, syncs commands or starts the scheduler.
+    async with discord.Client(intents=discord.Intents.none()) as probe:
+        await probe.login(token.strip())
+        print(f"Logged in as {probe.user} (application {probe.application_id})")
+        ok = True
+        try:
+            guild = await probe.fetch_guild(server)
+            print(f"GUILD_ID={server} • {guild.name}")
+            if hunt_role:
+                role = guild.get_role(hunt_role)
+                if role is None:
+                    print("HUNT_PING_ROLE_ID does not belong to this server.")
+                    ok = False
+                else:
+                    print(f"Hunt notifications for @{role.name} • Role mentionable = {role.mentionable}")
+            await app.CommandTree(probe).fetch_commands(guild=guild)
+            print("Server commands are readable.")
+        except (discord.Forbidden, discord.NotFound) as exc:
+            print(f"GUILD_ID={server} • Cannot read this server or its commands (Discord {exc.code}).")
+            ok = False
+        for setting, cid in channels.items():
+            try:
+                channel = await probe.fetch_channel(cid)
+            except (discord.Forbidden, discord.NotFound) as exc:
+                print(f"{setting}={cid} • Check channel ID and View Channel (Discord {exc.code}).")
+                ok = False
+                continue
+            if not isinstance(channel, discord.TextChannel):
+                print(f"{setting}={cid} • Expected a server text channel.")
+                ok = False
+                continue
+            print(f"{setting}={cid} • #{channel.name} belongs to server {channel.guild.id}")
+            if channel.guild.id != server:
+                print("Server ID mismatch. Confirm the intended server before editing .env.")
+                ok = False
+        return ok
+
+
 class Haven(discord.Client):
+    hunt_role = hunt_channel = 0
+
+    def configure_hunt_pings(self, role, channel):
+        if bool(role) != bool(channel):
+            raise SystemExit("Set both HUNT_PING_ROLE_ID and HUNT_PING_CHANNEL_ID or leave both blank.")
+        if role and (role == self.server or role in self.roles or channel == self.review_id):
+            raise SystemExit("Use a separate member role and keep hunt pings out of the review channel.")
+        self.hunt_role, self.hunt_channel = role, channel
+
+    def hunt_mention(self, channel):
+        role = channel.guild.get_role(self.hunt_role)
+        if not role or not (role.mentionable or channel.permissions_for(channel.guild.me).mention_everyone):
+            LOG.warning("Cannot mention hunt role %s in channel %s. Check role and channel permissions.",
+                        self.hunt_role, self.hunt_channel)
+            return "", NO_PINGS
+        return f"<@&{role.id}> ", discord.AllowedMentions(
+            roles=[role], users=False, everyone=False, replied_user=False)
+
     async def close(self):
         for owner in list(sessions.active):
             await sessions.end(owner)
@@ -346,7 +415,12 @@ class Haven(discord.Client):
             if r["message_id"]:
                 self.add_view(Review(r["id"]), message_id=r["message_id"])
         tree.copy_global_to(guild=server)
-        await tree.sync(guild=server)
+        try:
+            await tree.sync(guild=server)
+        except discord.Forbidden as exc:
+            if exc.code != 50001:
+                raise
+            raise GuildAccessError(access_hint(self, self.server)) from exc
         self.dispatch_queue.start()
         self.calendar.start()
         self.website.start()
@@ -379,13 +453,27 @@ class Haven(discord.Client):
         try:
             for y,m,kind in db.due(self.reminder):
                 ch = self.channel(self.announce_id)
+                prefix, mentions = "", NO_PINGS
+                if self.hunt_role and self.hunt_channel == self.announce_id:
+                    prefix, mentions = self.hunt_mention(ch)
                 if kind == "release":
-                    await ch.send("🏹 A new month of hunts is open!",
-                        embed=listing(y,m,db.page(0,y)[m],db.deadline(y,m)))
+                    text = f"🏹 {MONTHS[m]} hunts are open!"
+                    embed = listing(y,m,db.page(0,y)[m],db.deadline(y,m))
                 else:
-                    await ch.send(f"Finish your {MONTHS[m]} hunts before your local month ends. "
-                                  "Check /challenges for your proof deadline and /validate to submit.")
+                    text = (f"Finish your {MONTHS[m]} hunts before your local month ends. "
+                            "Check /challenges for your proof deadline and /validate to submit.")
+                    embed = None
+                post = await ch.send(prefix + text, embed=embed, allowed_mentions=mentions)
+                # Never repeat the full post if the optional notification fails.
                 db.announced(y,m,kind)
+                if self.hunt_role and self.hunt_channel != self.announce_id:
+                    try:
+                        alerts = self.channel(self.hunt_channel)
+                        prefix, mentions = self.hunt_mention(alerts)
+                        if prefix:
+                            await alerts.send(f"{prefix}{text}\n{post.jump_url}", allowed_mentions=mentions)
+                    except (ValueError, discord.HTTPException):
+                        LOG.exception("Hunt update posted but the optional role notification failed.")
         except Exception:
             LOG.exception("Announcement failed. Retrying shortly.")
 
@@ -578,6 +666,10 @@ async def test_end(i: discord.Interaction):
 
 def main():
     global db
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--check-access", action="store_true",
+                        help="Check Discord server and channel access without posting or changing commands")
+    args = parser.parse_args()
     load_dotenv(ROOT / ".env")
     required = ("DISCORD_TOKEN","GUILD_ID","REVIEW_CHANNEL_ID","ANNOUNCE_CHANNEL_ID")
     missing = [k for k in required if not os.getenv(k)]
@@ -585,6 +677,15 @@ def main():
         raise SystemExit("Set these in .env before launch: " + ", ".join(missing))
     client.server, client.review_id, client.announce_id = [int(os.environ[k]) for k in required[1:]]
     client.roles = {int(r) for r in os.getenv("STAFF_ROLE_IDS","").split(",") if r.strip()}
+    client.configure_hunt_pings(int(os.getenv("HUNT_PING_ROLE_ID") or 0),
+                                int(os.getenv("HUNT_PING_CHANNEL_ID") or 0))
+    if args.check_access:
+        channels = {"ANNOUNCE_CHANNEL_ID": client.announce_id, "REVIEW_CHANNEL_ID": client.review_id}
+        if client.hunt_channel:
+            channels["HUNT_PING_CHANNEL_ID"] = client.hunt_channel
+        if not asyncio.run(check_access(os.environ["DISCORD_TOKEN"], client.server, channels, client.hunt_role)):
+            raise SystemExit("Check the application, server installation and IDs above.")
+        return
     client.ping = int(os.getenv("PING_ROLE_ID") or 0)
     client.reminder = int(os.getenv("REMINDER_HOURS","48"))
     if client.server in client.roles:
@@ -596,7 +697,10 @@ def main():
         raise SystemExit("GRACE_HOURS and REMINDER_HOURS cannot be negative.")
     db = Journal(tz=os.getenv("TIMEZONE","Europe/London"), grace=grace)
     db.init()
-    client.run(os.environ["DISCORD_TOKEN"],log_level=logging.INFO)
+    try:
+        client.run(os.environ["DISCORD_TOKEN"],log_level=logging.INFO)
+    except GuildAccessError as exc:
+        raise SystemExit(str(exc)) from None
 
 
 if __name__ == "__main__":

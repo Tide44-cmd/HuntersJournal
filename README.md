@@ -31,6 +31,8 @@ The monthly medal uses that month's first hunt illustration, even if the first h
 
 ## Commands
 
+Set [optional role pings](PI-SETUP.md#optional-monthly-role-pings) for monthly releases and reminders with `HUNT_PING_ROLE_ID` and `HUNT_PING_CHANNEL_ID`. These never grant review access. Use `python bot.py --check-access` on the Pi to check the logged-in application, server and channels without posting.
+
 | Command | Who | What it does |
 |---|---|---|
 | `/journal [user] [year]` | Everyone | Browse a hunter’s annual overview and monthly pages. Future months stay locked. |

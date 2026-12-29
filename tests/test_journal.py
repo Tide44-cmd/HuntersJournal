@@ -6,7 +6,7 @@ import sqlite3
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import bot
 from cards import art, card, _encoded
@@ -187,6 +187,96 @@ class Tests(Fixture, unittest.TestCase):
 
 
 class DiscordTests(Fixture, unittest.IsolatedAsyncioTestCase):
+    async def test_hunt_notifications(self):
+        self.now = datetime(2027,1,31,tzinfo=UTC)
+        role = SimpleNamespace(id=42,mentionable=True)
+        monthly, alerts = Mock(), Mock()
+        monthly.send = AsyncMock(return_value=SimpleNamespace(jump_url="https://discord.com/example"))
+        alerts.send = AsyncMock()
+        alerts.guild.get_role.return_value = role
+        with (patch.object(bot, "db", self.db),
+              patch.object(bot.client, "announce_id", 1001, create=True),
+              patch.object(bot.client, "hunt_channel", 1003),
+              patch.object(bot.client, "hunt_role", 42),
+              patch.object(bot.client, "reminder", 48, create=True),
+              patch.object(bot.client, "wait_until_ready", AsyncMock()),
+              patch.object(bot.client, "channel", side_effect={1001:monthly,1003:alerts}.__getitem__)):
+            await bot.client.calendar()
+            await bot.client.calendar()
+            self.assertEqual(monthly.send.await_count,2)
+            self.assertEqual(alerts.send.await_count,2)
+            for call in monthly.send.await_args_list:
+                self.assertIs(call.kwargs["allowed_mentions"],bot.NO_PINGS)
+            for call in alerts.send.await_args_list:
+                self.assertTrue(call.args[0].startswith("<@&42> "))
+                self.assertIn("https://discord.com/example",call.args[0])
+                self.assertEqual(call.kwargs["allowed_mentions"].to_dict(), {"roles":[42],"parse":[]})
+
+    async def test_same_channel_and_unmentionable_role(self):
+        ch = Mock()
+        ch.send = AsyncMock()
+        role = SimpleNamespace(id=42,mentionable=True)
+        ch.guild.get_role.return_value = role
+        with (patch.object(bot,"db",self.db),
+              patch.object(bot.client,"announce_id",1001,create=True),
+              patch.object(bot.client,"hunt_channel",1001),
+              patch.object(bot.client,"hunt_role",42),
+              patch.object(bot.client,"reminder",48,create=True),
+              patch.object(bot.client,"wait_until_ready",AsyncMock()),
+              patch.object(bot.client,"channel",return_value=ch)):
+            await bot.client.calendar()
+            ch.send.assert_awaited_once()
+            self.assertIn("<@&42>",ch.send.await_args.args[0])
+            role.mentionable = False
+            ch.permissions_for.return_value.mention_everyone = False
+            self.now = datetime(2027,1,31,tzinfo=UTC)
+            with self.assertLogs("haven",level="WARNING"):
+                await bot.client.calendar()
+            self.assertEqual(ch.send.await_count,2)
+            self.assertIs(ch.send.await_args.kwargs["allowed_mentions"],bot.NO_PINGS)
+
+    async def test_member_notifications_never_grant_review_access(self):
+        with (patch.object(bot.client,"server",101,create=True),
+              patch.object(bot.client,"review_id",102,create=True),
+              patch.object(bot.client,"roles",{99},create=True)):
+            for role, channel in [(101,103),(99,103),(42,102),(42,0),(0,103)]:
+                with self.assertRaises(SystemExit):
+                    bot.client.configure_hunt_pings(role,channel)
+            self.assertEqual(bot.client.roles,{99})
+
+    async def test_missing_access_stops_before_scheduling(self):
+        denied = bot.discord.Forbidden(SimpleNamespace(status=403,reason="Forbidden"),
+                                       {"code":50001, "message":"Missing Access"})
+        with (patch.object(bot, "db", self.db),
+              patch.object(bot.client, "server", 101, create=True),
+              patch.object(bot.tree, "copy_global_to"),
+              patch.object(bot.tree, "sync", side_effect=denied),
+              patch.object(bot.client.calendar, "start") as start):
+            with self.assertRaisesRegex(bot.GuildAccessError, "GUILD_ID=101.*--check-access"):
+                await bot.client.setup_hook()
+            start.assert_not_called()
+
+    async def test_access_probe_is_read_only(self):
+        guild = SimpleNamespace(id=101, name="Haven")
+        channel = Mock(spec=bot.discord.TextChannel)
+        channel.guild = guild
+        with (patch.object(bot.discord, "Client") as client,
+              patch.object(bot.app,"CommandTree") as tree,
+              patch("builtins.print") as output):
+            probe = client.return_value.__aenter__.return_value
+            probe.fetch_guild.return_value = guild
+            probe.fetch_channel.return_value = channel
+            tree.return_value.fetch_commands = AsyncMock()
+            self.assertTrue(await bot.check_access("test-secret",101,{"ANNOUNCE_CHANNEL_ID":102}))
+            tree.return_value.fetch_commands.assert_awaited_once_with(guild=guild)
+            probe.fetch_guild.side_effect = bot.discord.Forbidden(
+                SimpleNamespace(status=403,reason="Forbidden"), {"code":50001,"message":"Missing Access"})
+            self.assertFalse(await bot.check_access("test-secret",111,{"ANNOUNCE_CHANNEL_ID":102}))
+            self.assertIn("belongs to server 101",str(output.call_args_list))
+            self.assertNotIn("test-secret",str(output.call_args_list))
+            tree.return_value.sync.assert_not_called()
+            channel.send.assert_not_called()
+
     async def test_public_posts_stay_in_monthly_hunts(self):
         monthly, review = 1001, 1002
         self.now = datetime(2027,1,31,tzinfo=UTC)
