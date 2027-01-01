@@ -621,6 +621,26 @@ class Haven(discord.Client):
         except Exception:
             LOG.exception("Announcement failed. Retrying shortly.")
 
+        # Check independently of public releases, including on the first tick after startup.
+        try:
+            for event in db.signoff_alerts():
+                year, _, kind = event
+                if kind == "signoff_reminder":
+                    message = (f"📅 **Prepare the {year} hunts**\n"
+                               "Please sign off the new season before midnight on 1 January so the hunts open on time.")
+                else:
+                    message = (f"⚠️ **{year} hunts are on hold**\n"
+                               "The live season is unsigned. Signing off will trigger the current month's post.")
+                message += ("\nOn the Pi, run `python manage.py status` in the bot folder. "
+                            "Once staff approve all 120 hunts, run "
+                            f"`python manage.py sign-off {year} challenges-{year}.csv` "
+                            "using the approved file. `check` only validates the file.")
+                await self.review_channel().send(message, allowed_mentions=NO_PINGS)
+                db.announced(*event)
+                LOG.info("Posted staff notice %s for %s", kind, year)
+        except Exception:
+            LOG.exception("Season sign-off notice failed. Retrying shortly.")
+
     @tasks.loop(minutes=5)
     async def website(self):
         await self.wait_until_ready()

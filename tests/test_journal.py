@@ -28,6 +28,17 @@ class Fixture:
 
 
 class Tests(Fixture, unittest.TestCase):
+    def test_signoff_reminder_uses_local_time_and_skips_signed_years(self):
+        store = Journal(self.db.path, tz="Asia/Tokyo", clock=lambda:self.now)
+        self.now = datetime(2027,12,17,23,59,tzinfo=UTC)
+        self.assertEqual(store.signoff_alerts(), [])
+        self.now += timedelta(minutes=1)
+        self.assertEqual(store.signoff_alerts(), [(2028,1,"signoff_reminder")])
+        store.sign_off(2028, CSV)
+        self.assertEqual(store.signoff_alerts(), [])
+        self.now = datetime(2027,12,31,15,tzinfo=UTC)
+        self.assertEqual(store.signoff_alerts(), [])
+
     def test_publish_updates_only_changed_data(self):
         raw = b'{"years":{},"hunters":[]}'
         def response(content):
@@ -233,6 +244,52 @@ class Tests(Fixture, unittest.TestCase):
 
 
 class DiscordTests(Fixture, unittest.IsolatedAsyncioTestCase):
+    async def test_signoff_notices_across_restart_and_new_year(self):
+        self.now = datetime(2027,12,31,23,59,tzinfo=UTC)
+        self.db.announced(2027,12,"release")
+        self.db.announced(2027,12,"reminder")
+        staff = Mock(send=AsyncMock())
+        staff.permissions_for.return_value.view_channel = False
+        with (patch.object(bot, "db", self.db),
+              patch.object(bot.client, "review_id", 200, create=True),
+              patch.object(bot.client, "reminder", 48, create=True),
+              patch.object(bot.client, "hunt_role", 42),
+              patch.object(bot.client, "wait_until_ready", AsyncMock()),
+              patch.object(bot.client, "channel", return_value=staff) as channel):
+            await bot.client.calendar()
+            self.assertIn("Prepare the 2028", staff.send.await_args.args[0])
+            bot.db = Journal(self.db.path, clock=lambda:self.now)
+            await bot.client.calendar()
+            staff.send.assert_awaited_once()
+            self.now += timedelta(minutes=1)
+            await bot.client.calendar()
+            await bot.client.calendar()
+            self.assertEqual(staff.send.await_count, 2)
+            self.assertIn("2028 hunts are on hold", staff.send.await_args.args[0])
+            self.assertEqual([c.args[0] for c in channel.call_args_list], [200,200])
+            for call in staff.send.await_args_list:
+                self.assertIn("sign-off 2028 challenges-2028.csv", call.args[0])
+                self.assertIs(call.kwargs["allowed_mentions"], bot.NO_PINGS)
+            self.db.sign_off(2028, CSV)
+            self.assertEqual(self.db.due(48), [(2028,1,"release")])
+
+    async def test_unsigned_startup_retries_failed_notice(self):
+        empty = Journal(Path(self.tmp.name)/"empty.db", clock=lambda:self.now)
+        empty.init()
+        send = AsyncMock(side_effect=[ValueError("unavailable"), None])
+        with (patch.object(bot, "db", empty),
+              patch.object(bot.client, "reminder", 48, create=True),
+              patch.object(bot.client, "wait_until_ready", AsyncMock()),
+              patch.object(bot.client, "review_channel", return_value=Mock(send=send)),
+              patch.object(bot.client, "channel") as public):
+            with self.assertLogs("haven", level="ERROR"):
+                await bot.client.calendar()
+            self.assertEqual(empty.signoff_alerts(), [(2027,1,"signoff_missing")])
+            await bot.client.calendar()
+            self.assertIn("2027 hunts are on hold", send.await_args.args[0])
+            self.assertEqual(empty.signoff_alerts(), [])
+            public.assert_not_called()
+
     async def test_hunt_notifications(self):
         self.now = datetime(2027,1,31,tzinfo=UTC)
         role = SimpleNamespace(id=42,mentionable=True)

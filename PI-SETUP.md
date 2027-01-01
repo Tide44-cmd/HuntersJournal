@@ -116,6 +116,28 @@ python bot.py
 
 The bot catches up missed posts for the current signed month on startup. Future months stay sealed. Check /journal and /challenges in #monthly-hunts. Live submissions require a different reviewer. Press Ctrl+C to stop a foreground bot before installing the service.
 
+### Annual sign-off reminders
+
+The bot posts in the private #hunt-verification channel without pinging any roles. On 18 December at 09:00 in the configured timezone it reminds staff if the next year is unsigned. If the current year is unsigned at startup or rolls over without sign-off, it warns staff that releases are on hold. It catches up after downtime and remembers each notice once per season across restarts.
+
+For example, to prepare 2028 with the service running, put the new CSV in the bot folder and run
+
+```bash
+cd ~/HuntersJournal
+source .venv/bin/activate
+python manage.py status
+python manage.py check challenges-2028.csv
+```
+
+`check` only validates the file. If 2028 is missing from the signed years and staff approve the list, run
+
+```bash
+python manage.py sign-off 2028 challenges-2028.csv
+python manage.py status
+```
+
+Confirm 2028 appears in the signed years. If January has already started, sign-off can trigger the current month's public release and role ping within 30 seconds. Leave the service running.
+
 ## 5. Enable automatic startup
 
 ```bash

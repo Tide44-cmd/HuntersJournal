@@ -261,6 +261,19 @@ class Journal:
             events.append("reminder")
         return [(y, m, k) for k in events if k not in sent]
 
+    def signoff_alerts(self):
+        """Staff notices are keyed to the target January, even when sent in December."""
+        now = self.clock().astimezone(self.tz)
+        checks = [(now.year, 1, "signoff_missing")]
+        if now >= datetime(now.year, 12, 18, 9, tzinfo=self.tz):
+            checks.append((now.year + 1, 1, "signoff_reminder"))
+        with self.connect() as db:
+            return [event for event in checks if not db.execute("""
+                SELECT 1 FROM seasons WHERE year=?1
+                UNION ALL
+                SELECT 1 FROM announcements WHERE year=?1 AND month=?2 AND kind=?3
+            """, event).fetchone()]
+
     def announced(self, y, m, kind):
         with self.connect(True) as db:
             db.execute("INSERT OR IGNORE INTO announcements VALUES(?,?,?)", (y,m,kind))
