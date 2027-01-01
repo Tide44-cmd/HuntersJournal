@@ -158,6 +158,24 @@ class Tests(Fixture, unittest.TestCase):
         self.assertEqual(self.db.get(s)["reviewer"],12)
         self.assertEqual(self.db.get(again)["reason"],"clarify")
 
+    def test_proof_reminder_deadline_and_size(self):
+        self.db.preference(10,"Rowan",tz="America/New_York")
+        for hunt in range(1,11):
+            sid = self.db.submit(10,"Rowan",hunt,"proof")
+            self.db.decide(sid,20,"more proof","a"*400)
+        self.assertLess(len(bot.proof_reminder(self.db,10)),1850)
+        self.assertIn("/submissions",bot.proof_reminder(self.db,10))
+        self.assertFalse(self.db.proof_requests(20))
+        end = self.db.deadline(2027,1,"America/New_York")
+        self.assertEqual(self.db.proof_requests(10)[0]["deadline"],int(end.timestamp()))
+        self.now = end-timedelta(minutes=1)
+        sid = self.db.submit(10,"Rowan",1,"replacement")
+        self.db.decide(sid,20,"more proof","still missing")
+        self.now += timedelta(hours=71)
+        self.assertEqual([r["hunt_id"] for r in self.db.proof_requests(10)], [1])
+        self.now += timedelta(hours=1)
+        self.assertFalse(self.db.proof_requests(10))
+
     def test_deadlines_and_events(self):
         self.now = datetime(2027,1,31,tzinfo=UTC)
         self.assertEqual(len(self.db.due(48)),2)
@@ -545,6 +563,70 @@ class VisibilityTests(Fixture, unittest.IsolatedAsyncioTestCase):
         await bot.verify.callback(i,self.user,1)
         self.assertTrue(i.followup.send.await_args.kwargs["ephemeral"])
         self.channel.send.assert_not_called()
+
+    async def test_more_proof_dms_and_private_reminders(self):
+        i = self.interaction(200,self.reviewer)
+        msg = SimpleNamespace(edit=AsyncMock())
+        self.channel.get_partial_message.return_value = msg
+        with patch.object(bot.client,"fetch_user",AsyncMock()) as fetch:
+            for hunt, decision, reason in [(1,"approved",""),(5,"more proof","Show the achievement"),
+                                           (7,"more proof","Show 500G")]:
+                sid = self.db.submit(10,"Rowan",hunt,"private evidence")
+                self.db.posted(sid,444+sid)
+                await bot.resolve(i,sid,decision,self.db,reason)
+                fetch.assert_awaited_with(10)
+                dm = fetch.return_value.send.await_args
+                self.assertIs(dm.kwargs["allowed_mentions"],bot.NO_PINGS)
+                self.assertIn("DM sent",msg.edit.await_args.kwargs["content"])
+                self.assertNotIn("private evidence",dm.args[0])
+                if decision == "more proof":
+                    self.assertIn(reason,dm.args[0])
+                    self.assertIn(f"/validate challenge_id:{hunt}",dm.args[0])
+                    self.assertIn(f"<t:{int(self.db.deadline(2027,1).timestamp())}:F>",dm.args[0])
+            with self.assertRaises(ValueError):
+                await bot.resolve(i,sid,"more proof",self.db,"duplicate")
+            self.assertEqual(fetch.return_value.send.await_count,3)
+        hunter = self.interaction(100)
+        await bot.challenges.callback(hunter)
+        reply = hunter.response.send_message.await_args.kwargs
+        self.assertTrue(reply["ephemeral"])
+        self.assertIn("Show 500G",reply["content"])
+        self.assertIn("Show the achievement",reply["content"])
+        await bot.journal.callback(hunter)
+        public, private = hunter.followup.send.await_args_list
+        public.kwargs["file"].close()
+        self.assertFalse(public.kwargs["ephemeral"])
+        self.assertNotIn("Show 500G",str(public.kwargs["embed"].to_dict()))
+        self.assertTrue(private.kwargs["ephemeral"])
+        self.assertIn("Show 500G",private.args[0])
+        await bot.validate.callback(hunter,5,"updated evidence")
+        confirmation = hunter.followup.send.await_args
+        self.assertTrue(confirmation.kwargs["ephemeral"])
+        self.assertIn("Show 500G",confirmation.args[0])
+        self.assertNotIn("Show the achievement",confirmation.args[0])
+        other = self.interaction(100,self.reviewer)
+        await bot.journal.callback(other,self.user)
+        other.followup.send.assert_awaited_once()
+        other.followup.send.await_args.kwargs["file"].close()
+
+    async def test_blocked_more_proof_dm_and_missing_staff_post(self):
+        i = self.interaction(100,self.reviewer)
+        sid = self.db.submit(10,"Rowan",5,"evidence")
+        self.db.posted(sid,444)
+        self.channel.get_partial_message.return_value.edit = AsyncMock(side_effect=ValueError("missing"))
+        with patch.object(bot.client,"fetch_user",AsyncMock()) as fetch, self.assertLogs("haven","WARNING"):
+            fetch.return_value.send.side_effect = bot.discord.Forbidden(
+                SimpleNamespace(status=403,reason="Forbidden"),{"code":50007,"message":"Cannot send"})
+            await bot.resolve(i,sid,"more proof",self.db,"Show the achievement")
+        self.assertEqual(self.db.get(sid)["status"],"more proof")
+        self.channel.send.assert_awaited_once()
+        receipt = self.channel.send.await_args
+        self.assertIn("DM failed",receipt.args[0])
+        self.assertIn("Contact the hunter",receipt.args[0])
+        self.assertIs(receipt.kwargs["allowed_mentions"],bot.NO_PINGS)
+        self.assertTrue(i.followup.send.await_args.kwargs["ephemeral"])
+        self.assertIn("DM failed",i.followup.send.await_args.args[0])
+        self.assertIn("Show the achievement",bot.proof_reminder(self.db,10))
 
 
 class PracticeTests(Fixture, unittest.IsolatedAsyncioTestCase):

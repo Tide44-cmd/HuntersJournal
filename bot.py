@@ -5,6 +5,7 @@ from io import BytesIO
 import logging
 import os
 
+import aiohttp
 import discord
 from discord import app_commands as app, ui
 from discord.ext import tasks
@@ -333,6 +334,34 @@ async def show_review(i, sid, store):
     await i.followup.send(**proof(r, store), ephemeral=True)
 
 
+def proof_reminder(store, uid):
+    """For private replies only. Leave room for the confirmation on /validate."""
+    requests = store.proof_requests(uid)
+    if not requests:
+        return ""
+    text = "⚠️ **More proof requested** • Use /validate again with all evidence for each hunt."
+    for index, r in enumerate(requests):
+        line = (f"\n**#{r['hunt_id']} {r['name']}** • before <t:{r['deadline']}:f>\n"
+                f"{r['reason']}")
+        if len(text) + len(line) > 1700:
+            text += f"\nSee /submissions for {len(requests)-index} more."
+            break
+        text += line
+    return text
+
+
+async def notify_hunter(r, note):
+    try:
+        member = await client.fetch_user(r["discord_id"])
+        await member.send(note, allowed_mentions=NO_PINGS)
+    except (discord.HTTPException, aiohttp.ClientError, OSError, asyncio.TimeoutError) as exc:
+        LOG.warning("DM for submission %s failed (%s, Discord code %s)",
+                    r["id"], type(exc).__name__, getattr(exc, "code", None))
+        status = "DM failed" if isinstance(exc, discord.Forbidden) else "DM unconfirmed"
+        return f"⚠️ {status}. Contact the hunter directly and ask them to check /submissions."
+    return "✉️ DM sent."
+
+
 async def resolve(i, sid, decision, store, reason=""):
     require_staff(i)
     check_session(i, store)
@@ -350,7 +379,10 @@ async def resolve(i, sid, decision, store, reason=""):
         if store.practice_owner is not None:
             note += "\nResubmit with /test validate."
         else:
-            note += "\nUse /validate again with all evidence. You have at least 72 hours."
+            end = store.proof_deadline(r["year"], r["month"], store.user_zone(r["discord_id"]), r["decided"])
+            note = (f"⚠️ **More proof requested** • #{r['hunt_id']} {r['name']}\n{r['reason']}\n"
+                    f"Use `/validate challenge_id:{r['hunt_id']}` again with all evidence "
+                    f"before <t:{int(end.timestamp())}:F>. Check /submissions for updates.")
     if decision == "approved":
         rows = store.page(r["discord_id"], r["year"], r["month"])[r["month"]]
         count = sum(c["earned"] for c in rows)
@@ -359,7 +391,9 @@ async def resolve(i, sid, decision, store, reason=""):
         await i.followup.send(label(store)+note+"\nCheck /test journal or /test submissions.",
                               ephemeral=True, allowed_mentions=NO_PINGS)
         return
-    receipt = f"Submission {sid} • <@{r['discord_id']}> • reviewed by <@{i.user.id}>\n{note}"
+    # A failed edit or expired interaction must never prevent the hunter's DM.
+    delivery = await notify_hunter(r, f"**A Hunter’s Haven • Submission {sid}**\n{note}")
+    receipt = f"Submission {sid} • <@{r['discord_id']}> • reviewed by <@{i.user.id}>\n{note}\n{delivery}"
     updated = False
     if r["message_id"]:
         try:
@@ -367,20 +401,16 @@ async def resolve(i, sid, decision, store, reason=""):
             await msg.edit(content=receipt,
                            view=None, embed=None, attachments=[], allowed_mentions=NO_PINGS)
             updated = True
-        except (discord.HTTPException, ValueError):
+        except (discord.HTTPException, aiohttp.ClientError, OSError, asyncio.TimeoutError, ValueError):
             LOG.warning("Could not close review post %s", sid)
-    if shared and not updated:
-        await i.followup.send(receipt, ephemeral=False, allowed_mentions=NO_PINGS)
-    result = "Decision saved."
-    try:
-        member = await client.fetch_user(r["discord_id"])
-        await member.send(note, allowed_mentions=NO_PINGS)
-    except discord.HTTPException:
-        result += " DMs unavailable. The member can check /submissions."
-    else:
-        if shared:
-            return  # The edited verification post is the shared confirmation.
-    await i.followup.send(result, ephemeral=True)
+    if not updated:
+        try:
+            await client.review_channel().send(receipt, allowed_mentions=NO_PINGS)
+            updated = True
+        except (discord.HTTPException, aiohttp.ClientError, OSError, asyncio.TimeoutError, ValueError):
+            LOG.warning("Could not post staff receipt for submission %s", sid)
+    if not shared or not updated:
+        await i.followup.send(f"Decision saved. {delivery}", ephemeral=True, allowed_mentions=NO_PINGS)
 
 
 class Reason(ui.Modal):
@@ -671,6 +701,10 @@ async def journal(i: discord.Interaction, user: discord.Member = None, year: int
     v = Book(i.user.id, member, year, shared=shared)
     embed, file = await v.render()
     await i.followup.send(embed=embed,file=file,view=v,ephemeral=not shared,allowed_mentions=NO_PINGS)
+    if member.id == i.user.id:
+        reminder = proof_reminder(db, i.user.id)
+        if reminder:
+            await i.followup.send(reminder, ephemeral=True, allowed_mentions=NO_PINGS)
 
 
 @tree.command(description="Show your Prologue in #monthly-hunts or browse another First Hunter’s archive")
@@ -684,8 +718,9 @@ async def challenges(i: discord.Interaction):
     y,m = db.current()
     if y not in db.years():
         raise ValueError("No live hunts this month. Use /journal to browse signed years.")
-    await i.response.send_message(embed=listing(y,m,db.page(i.user.id,y)[m],
-        db.deadline(y,m,db.user_zone(i.user.id)),True),ephemeral=True)
+    await i.response.send_message(content=proof_reminder(db, i.user.id) or None,
+        embed=listing(y,m,db.page(i.user.id,y)[m],db.deadline(y,m,db.user_zone(i.user.id)),True),
+        ephemeral=True, allowed_mentions=NO_PINGS)
 
 
 @tree.command(description="Submit a hunt with text, a video link or a screenshot")
@@ -722,7 +757,10 @@ async def submit_claim(i, store, challenge_id, evidence, image):
         r = await asyncio.to_thread(store.get,sid)
         await i.followup.send(**proof(r,store),ephemeral=True)
         return
-    await i.followup.send(f"Submission {sid} is queued. Track it with /submissions.",ephemeral=True)
+    confirmation = f"Submission {sid} is queued. Track it with /submissions."
+    reminder = proof_reminder(store, i.user.id)
+    await i.followup.send(confirmation + ("\n\n" + reminder if reminder else ""),
+                          ephemeral=True, allowed_mentions=NO_PINGS)
 
 
 @tree.command(description="Check your submissions or share a hunter’s history in staff verification")

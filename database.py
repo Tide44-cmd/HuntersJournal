@@ -112,6 +112,27 @@ class Journal:
     def deadline(self, year, month, tz=None):
         return datetime(*following(year, month), 1, tzinfo=zone(tz) if tz else self.tz).astimezone(UTC) + self.grace
 
+    def proof_deadline(self, year, month, tz, decided):
+        return max(self.deadline(year, month, tz), datetime.fromtimestamp(decided, UTC) + timedelta(hours=72))
+
+    def proof_requests(self, uid):
+        """Only the latest attempt at each hunt can still need a response."""
+        with self.connect() as db:
+            rows = db.execute("""SELECT s.hunt_id,s.reason,s.decided,c.name,c.year,c.month,p.timezone
+                FROM submissions s JOIN challenges c ON c.id=s.hunt_id
+                LEFT JOIN profiles p ON p.discord_id=s.discord_id
+                WHERE s.discord_id=? AND s.status='more proof' AND NOT EXISTS (
+                    SELECT 1 FROM submissions later WHERE later.discord_id=s.discord_id
+                    AND later.hunt_id=s.hunt_id AND later.id>s.id)
+                ORDER BY s.decided DESC""", (uid,)).fetchall()
+        now = self.clock()
+        requests = []
+        for row in rows:
+            end = self.proof_deadline(row["year"], row["month"], row["timezone"], row["decided"])
+            if now < end:
+                requests.append(dict(row, deadline=int(end.timestamp())))
+        return requests
+
     def years(self):
         with self.connect() as db:
             return [r[0] for r in db.execute("SELECT year FROM seasons ORDER BY year DESC")]
@@ -189,9 +210,11 @@ class Journal:
             if last and last["status"] in ("approved", "pending"):
                 raise ValueError("Already approved or awaiting review. See /submissions.")
             profile = db.execute("SELECT timezone FROM profiles WHERE discord_id=?", (uid,)).fetchone()
-            end = self.deadline(hunt["year"], hunt["month"], profile[0] if profile else None)
+            tz = profile[0] if profile else None
             if last and last["status"] == "more proof":
-                end = max(end, datetime.fromtimestamp(last["decided"], UTC) + timedelta(hours=72))
+                end = self.proof_deadline(hunt["year"], hunt["month"], tz, last["decided"])
+            else:
+                end = self.deadline(hunt["year"], hunt["month"], tz)
             if now >= end:
                 raise ValueError("The submission window has closed.")
             if not evidence.strip() and not image:

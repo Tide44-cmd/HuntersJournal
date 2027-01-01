@@ -13,7 +13,8 @@ A Discord bot for A Hunter’s Haven. Hunters tackle ten Xbox challenges each mo
 1. Staff prepare all 120 challenges in a CSV and sign off the year. At midnight on the first of each month in the configured server timezone, ten hunts open. A reminder goes out 48 hours before the next month by default. The bot checks every 30 seconds, catches up the current month after downtime and records sent announcements.
 2. A member opens `/challenges`, then uses `/validate challenge_id:1 evidence:…` with a short explanation, a link, a screenshot, or a combination. Screenshots can be PNG, JPEG or WebP up to 8 MiB. Use a link for video. The bot never downloads links supplied as text.
 3. A private staff channel receives each submission. **Approve** awards the badge immediately. **More proof** requests a new submission with a reason and at least 72 hours to respond. **Reject** records a reason. Hunters can retry before the deadline. A reviewer cannot decide their own claim. A second click or an old button cannot award double credit.
-4. The bot tries to DM the result. `/submissions` shows the history if DMs are closed. Use `/journal` again for a fresh copy after review.
+4. The bot DMs the decision and records the send result in #hunt-verification. **DM sent** means Discord accepted the message. It cannot confirm the hunter saw it. If the DM failed or is unconfirmed, contact the hunter directly and ask them to open `/submissions`.
+5. **More proof** DMs include the reason, hunt ID and deadline. Hunters also see private reminders on their own `/journal`, `/challenges` and successful `/validate` replies, even if they missed the DM. Resubmit all evidence for that hunt with `/validate`. Its reminder clears on resubmission or expiry. The deadline is the later of the normal submission deadline and 72 hours after review.
 
 | Approved this month | Monthly medal | Earned hunt badges |
 |---|---|---|
